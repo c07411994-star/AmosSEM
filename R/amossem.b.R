@@ -1,0 +1,846 @@
+# ==============================================================================
+# AmosSEM: Main jamovi Analysis Implementation (R6 Class) — v1.1.0
+# ==============================================================================
+
+amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
+    "amossemClass",
+    inherit = amossemBase,
+    private = list(
+        .init = function() {
+            ci_title <- paste0(self$options$ciLevel, "% CI")
+            std_ci_title <- paste0(self$options$ciLevel, "% Std. CI")
+            for (tbl_name in c("loadingsTable", "regressionsTable", "indirectTable")) {
+                tbl <- self$results[[tbl_name]]
+                if (!is.null(tbl)) {
+                    tbl$getColumn("ci_lower")$setSuperTitle(ci_title)
+                    tbl$getColumn("ci_upper")$setSuperTitle(ci_title)
+                    if (!is.null(tbl$getColumn("std_ci_lower"))) {
+                        tbl$getColumn("std_ci_lower")$setSuperTitle(std_ci_title)
+                        tbl$getColumn("std_ci_upper")$setSuperTitle(std_ci_title)
+                    }
+                }
+            }
+        },
+
+        .safeFitVal = function(fm, keys) {
+            for (k in keys) {
+                if (k %in% names(fm) && !is.na(fm[[k]])) {
+                    return(as.numeric(fm[[k]]))
+                }
+            }
+            NA_real_
+        },
+
+        .formatHtmlNotice = function(title, body_html, tone = "info") {
+            border_col <- switch(
+                tone,
+                error = "#DC2626",
+                warn  = "#D97706",
+                ok    = "#16A34A",
+                "#2563EB"
+            )
+            bg_col <- switch(
+                tone,
+                error = "#FEF2F2",
+                warn  = "#FFFBEB",
+                ok    = "#F0FDF4",
+                "#EFF6FF"
+            )
+            paste0(
+                "<div style='border-left:4px solid ", border_col,
+                "; background:", bg_col,
+                "; padding:10px 14px; border-radius:4px; font-family:sans-serif; font-size:13px; line-height:1.5;'>",
+                "<div style='font-weight:bold; margin-bottom:4px;'>", title, "</div>",
+                body_html,
+                "</div>"
+            )
+        },
+
+        .run = function() {
+            opts <- self$options
+            data <- self$data
+
+            # Check grouping variable
+            group_var <- opts$groupVar
+            has_group <- !is.null(group_var) && nzchar(as.character(group_var))
+            n_groups <- 1L
+            group_labels <- character(0)
+
+            if (has_group && group_var %in% names(data)) {
+                g_col <- data[[group_var]]
+                group_labels <- levels(as.factor(g_col[!is.na(g_col)]))
+                n_groups <- max(1L, length(group_labels))
+            }
+
+            # Build lavaan syntax from GUI inputs
+            built <- amos_build_model(
+                factors       = opts$factors,
+                paths         = opts$paths,
+                covariances   = opts$covariances,
+                definedParams = opts$definedParams,
+                customSyntax  = opts$customSyntax,
+                autoIndirect  = isTRUE(opts$autoIndirect),
+                n_groups      = n_groups
+            )
+
+            if (isTRUE(opts$showSyntax)) {
+                self$results$syntaxOutput$setContent(
+                    if (built$has_model) built$syntax else "# No model specified yet."
+                )
+            }
+
+            # Manual run / pause gate while editing complex models
+            if (isTRUE(opts$doNotRun)) {
+                self$results$modelInfo$setContent(private$.formatHtmlNotice(
+                    "AmosSEM — Editing Paused (Auto-Run Deferred)",
+                    paste0(
+                        "<p style='margin:0;'>Estimation is paused while <b>Pause auto-run while editing model</b> is checked. ",
+                        "Finish dragging latent indicators and adding structural paths, then uncheck it to estimate the model.</p>"
+                    ),
+                    tone = "info"
+                ))
+                return()
+            }
+
+            if (!built$has_model) {
+                self$results$modelInfo$setContent(private$.formatHtmlNotice(
+                    "AmosSEM — Quick Start",
+                    paste0(
+                        "<p style='margin:0;'>Build your SEM/CFA model on the left panel:</p>",
+                        "<ol style='margin:6px 0 0 18px; padding:0;'>",
+                        "<li><b>Latent Variables</b>: Drag observed indicators into each latent factor (F1, F2, ...).</li>",
+                        "<li><b>Structural Paths (&rarr;)</b>: Add regression arrows between latent or observed variables.</li>",
+                        "<li><b>Covariances (&harr;)</b>: Optionally add error or factor covariances.</li>",
+                        "<li><b>Psychometrics &amp; Diagnostics</b>: Inspect CR/AVE/HTMT, Mardia normality, Mahalanobis d&sup2;, Bootstrap mediation, and 5-level invariance.</li>",
+                        "</ol>"
+                    ),
+                    tone = "info"
+                ))
+                return()
+            }
+
+            # Prepare data frame: keep groupVar as factor; coerce model indicators safely
+            df <- as.data.frame(data)
+            if (has_group && group_var %in% names(df)) {
+                df[[group_var]] <- as.factor(df[[group_var]])
+            }
+            treat_ordered <- isTRUE(opts$treatOrdered)
+            obs_vars <- built$all_observed
+            obs_present <- obs_vars[obs_vars %in% names(df)]
+            if (!treat_ordered) {
+                for (vn in obs_present) {
+                    if (has_group && identical(vn, group_var)) next
+                    if (!is.numeric(df[[vn]])) {
+                        df[[vn]] <- if (requireNamespace("jmvcore", quietly = TRUE)) {
+                            jmvcore::toNumeric(df[[vn]])
+                        } else {
+                            suppressWarnings(as.numeric(df[[vn]]))
+                        }
+                    }
+                }
+            }
+
+            notes <- character(0)
+            estimator <- opts$estimator
+            missing_opt <- opts$missing
+            ml_family <- c("ML", "MLR", "MLM", "MLMVS", "MLMV", "MLF")
+
+            if (treat_ordered && estimator %in% ml_family) {
+                notes <- c(notes, paste0(
+                    "Ordinal categorical mode enabled; switching estimator from ", estimator, " to WLSMV for categorical indicators."
+                ))
+                estimator <- "WLSMV"
+            }
+
+            if (missing_opt %in% c("fiml", "fiml.x") && !(estimator %in% ml_family)) {
+                notes <- c(notes, paste0(
+                    "FIML missing data handling requires an ML-family estimator; ",
+                    "switched missing handling to listwise deletion for ", estimator, "."
+                ))
+                missing_opt <- "listwise"
+            }
+
+            se_opt <- opts$seType
+            if (identical(se_opt, "bootstrap")) {
+                if (identical(estimator, "WLSMV")) {
+                    notes <- c(notes, "Bootstrap SE requested with WLSMV; using DWLS for bootstrap compatibility.")
+                    estimator <- "DWLS"
+                } else if (estimator %in% c("MLR", "MLM")) {
+                    notes <- c(notes, paste0("Bootstrap SE requested with ", estimator, "; using ML for bootstrap compatibility."))
+                    estimator <- "ML"
+                }
+            }
+
+            lav_args <- list(
+                model     = built$syntax,
+                data      = df,
+                estimator = estimator,
+                missing   = missing_opt,
+                std.lv    = isTRUE(opts$stdLv)
+            )
+            if (treat_ordered) {
+                lav_args$ordered <- TRUE
+            }
+
+            # When seType == "default", omit `se` so lavaan selects the estimator's native SE!
+            if (identical(se_opt, "bootstrap")) {
+                lav_args$se <- "bootstrap"
+                lav_args$bootstrap <- as.integer(opts$bootSamples)
+                if (!is.null(opts$bootSeed) && as.integer(opts$bootSeed) > 0L) {
+                    set.seed(as.integer(opts$bootSeed))
+                }
+            } else if (!identical(se_opt, "default")) {
+                lav_args$se <- se_opt
+            }
+
+            if (has_group) {
+                lav_args$group <- group_var
+                eq_map <- switch(
+                    opts$groupEqual,
+                    loadings    = c("loadings"),
+                    intercepts  = c("loadings", "intercepts"),
+                    residuals   = c("loadings", "intercepts", "residuals"),
+                    regressions = c("regressions"),
+                    means       = c("loadings", "intercepts", "means"),
+                    character(0)
+                )
+                if (length(eq_map) > 0L) {
+                    lav_args$group.equal <- eq_map
+                }
+            }
+
+            if (identical(se_opt, "bootstrap")) {
+                private$.checkpoint()
+            }
+
+            # Fit model via lavaan::sem
+            warn_msgs <- character(0)
+            fit <- tryCatch({
+                withCallingHandlers(
+                    do.call(lavaan::sem, lav_args),
+                    warning = function(w) {
+                        warn_msgs <<- c(warn_msgs, conditionMessage(w))
+                        invokeRestart("muffleWarning")
+                    }
+                )
+            }, error = function(e) {
+                self$results$modelInfo$setContent(private$.formatHtmlNotice(
+                    "Model Estimation Error",
+                    paste0(
+                        "<p style='margin:0;'><code>lavaan</code> could not estimate the model:</p>",
+                        "<pre style='margin:6px 0 0 0; white-space:pre-wrap; font-size:12px;'>",
+                        conditionMessage(e),
+                        "</pre>"
+                    ),
+                    tone = "error"
+                ))
+                NULL
+            })
+
+            if (is.null(fit)) return()
+
+            # --- Extract parameter estimates + standardized CIs safely ---
+            converged <- isTRUE(lavaan::lavInspect(fit, "converged"))
+            n_obs <- lavaan::lavInspect(fit, "ntotal")
+            n_iter <- tryCatch(lavaan::lavInspect(fit, "iterations"), error = function(e) NA)
+            n_par <- tryCatch(lavaan::lavInspect(fit, "npar"), error = function(e) NA)
+            fm <- tryCatch(lavaan::fitMeasures(fit), error = function(e) numeric(0))
+            df_model <- private$.safeFitVal(fm, c("df.scaled", "df"))
+
+            pe_raw <- lavaan::parameterEstimates(
+                fit,
+                standardized = TRUE,
+                ci = TRUE,
+                level = opts$ciLevel / 100,
+                boot.ci.type = if (identical(se_opt, "bootstrap")) opts$bootCiType else "norm"
+            )
+            if (!("group" %in% names(pe_raw))) pe_raw$group <- 1L
+            if (!("label" %in% names(pe_raw))) pe_raw$label <- ""
+
+            # Safely merge standardizedSolution CIs by composite key
+            std_sol <- tryCatch(
+                suppressWarnings(lavaan::standardizedSolution(fit, ci = TRUE, level = opts$ciLevel / 100)),
+                error = function(e) NULL
+            )
+            pe_raw$std.ci.lower <- NA_real_
+            pe_raw$std.ci.upper <- NA_real_
+            if (!is.null(std_sol) && nrow(std_sol) > 0L &&
+                ("ci.lower" %in% names(std_sol)) && ("ci.upper" %in% names(std_sol))) {
+                if (!("group" %in% names(std_sol))) std_sol$group <- 1L
+                if (!("label" %in% names(std_sol))) std_sol$label <- ""
+                pe_keys <- make.unique(paste(pe_raw$group, pe_raw$lhs, pe_raw$op, pe_raw$rhs, pe_raw$label, sep = "|||"))
+                ss_keys <- make.unique(paste(std_sol$group, std_sol$lhs, std_sol$op, std_sol$rhs, std_sol$label, sep = "|||"))
+                m_idx <- match(pe_keys, ss_keys)
+                valid_m <- !is.na(m_idx)
+                pe_raw$std.ci.lower[valid_m] <- as.numeric(std_sol$ci.lower[m_idx[valid_m]])
+                pe_raw$std.ci.upper[valid_m] <- as.numeric(std_sol$ci.upper[m_idx[valid_m]])
+            }
+
+            # Check for Heywood cases (negative estimated variances)
+            neg_vars <- pe_raw[pe_raw$op == "~~" & pe_raw$lhs == pe_raw$rhs & !is.na(pe_raw$est) & pe_raw$est < 0, , drop = FALSE]
+            if (nrow(neg_vars) > 0L) {
+                notes <- c(notes, paste0(
+                    "<b>Heywood Case Warning:</b> Negative variance estimate detected for: ",
+                    paste(unique(neg_vars$lhs), collapse = ", "),
+                    ". Interpret results with caution."
+                ))
+            }
+
+            if (has_group && isTRUE(opts$autoIndirect)) {
+                notes <- c(notes, paste0(
+                    "Automatic mediation path labeling is disabled in multi-group mode to avoid ",
+                    "unintended cross-group equality constraints. Use Custom Defined Parameters for group-specific indirect effects."
+                ))
+            }
+
+            status_text <- if (converged) {
+                paste0("<b>Minimum was achieved</b> (Iterations = ", n_iter, ")")
+            } else {
+                "<b>WARNING: Model did NOT converge!</b>"
+            }
+
+            se_desc <- if (identical(se_opt, "bootstrap")) {
+                seed_txt <- if (!is.null(opts$bootSeed) && as.integer(opts$bootSeed) > 0L) {
+                    paste0(", seed=", as.integer(opts$bootSeed))
+                } else ""
+                paste0("Bootstrap (B = ", opts$bootSamples, ", ", opts$bootCiType, " ", opts$ciLevel, "% CI", seed_txt, ")")
+            } else if (identical(se_opt, "default")) {
+                paste0("Automatic (", estimator, " default)")
+            } else {
+                se_opt
+            }
+
+            # --- 1. Notes for Model (AMOS Style Summary HTML) ---
+            info_html <- paste0(
+                "<table style='border-collapse:collapse; width:100%; font-size:12.5px;'>",
+                "<tr><td style='padding:2px 8px 2px 0;'><b>Status:</b></td><td>", status_text, "</td>",
+                "<td style='padding:2px 8px 2px 16px;'><b>Sample Size (N):</b></td><td>", n_obs,
+                if (has_group) paste0(" (", n_groups, " groups)") else "", "</td></tr>",
+                "<tr><td style='padding:2px 8px 2px 0;'><b>Estimator:</b></td><td>", estimator,
+                if (treat_ordered) " [ordered]" else "",
+                " (Missing: ", missing_opt, ")</td>",
+                "<td style='padding:2px 8px 2px 16px;'><b>SE / CI:</b></td><td>", se_desc, "</td></tr>",
+                "<tr><td style='padding:2px 8px 2px 0;'><b>Free Parameters:</b></td><td>", n_par, "</td>",
+                "<td style='padding:2px 8px 2px 16px;'><b>Degrees of Freedom:</b></td><td>",
+                if (!is.na(df_model)) as.integer(round(df_model)) else "NA", "</td></tr>",
+                "</table>"
+            )
+            if (length(notes) > 0L) {
+                info_html <- paste0(
+                    info_html,
+                    "<ul style='margin:6px 0 0 18px; padding:0; color:#92400E;'>",
+                    paste0("<li>", notes, "</li>", collapse = ""),
+                    "</ul>"
+                )
+            }
+            if (length(warn_msgs) > 0L) {
+                uniq_w <- unique(warn_msgs)
+                info_html <- paste0(
+                    info_html,
+                    "<details style='margin-top:6px; font-size:12px; color:#6B7280;'>",
+                    "<summary>lavaan messages (", length(uniq_w), ")</summary>",
+                    "<ul style='margin:4px 0 0 18px;'>",
+                    paste0("<li>", uniq_w, "</li>", collapse = ""),
+                    "</ul></details>"
+                )
+            }
+
+            self$results$modelInfo$setContent(private$.formatHtmlNotice(
+                "Notes for Model (AMOS Summary)",
+                info_html,
+                tone = if (!converged || nrow(neg_vars) > 0L) "warn" else "ok"
+            ))
+
+            # --- 2. Model Fit Summary Table ---
+            chisq_val <- private$.safeFitVal(fm, c("chisq.scaled", "chisq"))
+            pval_val  <- private$.safeFitVal(fm, c("pvalue.scaled", "pvalue"))
+            cmin_df   <- if (!is.na(chisq_val) && !is.na(df_model) && df_model > 0) chisq_val / df_model else NA_real_
+            cfi_val   <- private$.safeFitVal(fm, c("cfi.robust", "cfi.scaled", "cfi"))
+            tli_val   <- private$.safeFitVal(fm, c("tli.robust", "tli.scaled", "tli"))
+            rmsea_val <- private$.safeFitVal(fm, c("rmsea.robust", "rmsea.scaled", "rmsea"))
+            rmsea_lo  <- private$.safeFitVal(fm, c("rmsea.ci.lower.robust", "rmsea.ci.lower.scaled", "rmsea.ci.lower"))
+            rmsea_hi  <- private$.safeFitVal(fm, c("rmsea.ci.upper.robust", "rmsea.ci.upper.scaled", "rmsea.ci.upper"))
+            srmr_val  <- private$.safeFitVal(fm, c("srmr"))
+            gfi_val   <- private$.safeFitVal(fm, c("gfi"))
+            agfi_val  <- private$.safeFitVal(fm, c("agfi"))
+            nfi_val   <- private$.safeFitVal(fm, c("nfi"))
+            aic_val   <- private$.safeFitVal(fm, c("aic"))
+            bic_val   <- private$.safeFitVal(fm, c("bic"))
+
+            if (isTRUE(opts$showFit)) {
+                self$results$fitTable$setRow(rowNo = 1, values = list(
+                    chisq = chisq_val,
+                    df = if (!is.na(df_model)) as.integer(round(df_model)) else NA_integer_,
+                    pvalue = pval_val,
+                    cmin_df = cmin_df,
+                    cfi = cfi_val,
+                    tli = tli_val,
+                    rmsea = rmsea_val,
+                    rmsea_ci_lower = rmsea_lo,
+                    rmsea_ci_upper = rmsea_hi,
+                    srmr = srmr_val,
+                    gfi = gfi_val,
+                    agfi = agfi_val,
+                    nfi = nfi_val,
+                    aic = aic_val,
+                    bic = bic_val
+                ))
+                self$results$fitTable$setNote(
+                    "fitGuide",
+                    "Conventional good-fit benchmarks: χ²/df < 3.0, CFI/TLI ≥ .95, RMSEA ≤ .06, SRMR ≤ .08, GFI/AGFI ≥ .90."
+                )
+            }
+
+            lav_group_labels <- tryCatch(lavaan::lavInspect(fit, "group.label"), error = function(e) character(0))
+            if (length(lav_group_labels) > 0L) group_labels <- lav_group_labels
+            resolve_grp <- function(g_idx) {
+                if (!has_group || is.null(g_idx) || is.na(g_idx)) return("")
+                if (g_idx >= 1L && g_idx <= length(group_labels)) return(group_labels[g_idx])
+                paste0("Group ", g_idx)
+            }
+
+            # --- 3. Reliability & Discriminant Validity (α, CR, AVE, Fornell-Larcker, HTMT) ---
+            rel_df <- NULL
+            disc_df <- NULL
+            if (isTRUE(opts$showReliability) || isTRUE(opts$showApa)) {
+                rel_df <- tryCatch(
+                    amos_compute_reliability(
+                        fit = fit,
+                        data = df,
+                        group_var = if (has_group) group_var else NULL,
+                        group_labels = group_labels
+                    ),
+                    error = function(e) NULL
+                )
+                if (!is.null(rel_df) && nrow(rel_df) >= 2L) {
+                    disc_df <- tryCatch(
+                        amos_compute_discriminant(
+                            fit = fit,
+                            data = df,
+                            rel_df = rel_df,
+                            group_var = if (has_group) group_var else NULL,
+                            group_labels = group_labels
+                        ),
+                        error = function(e) NULL
+                    )
+                }
+            }
+
+            if (isTRUE(opts$showReliability)) {
+                if (!is.null(rel_df) && nrow(rel_df) > 0L) {
+                    for (i in seq_len(nrow(rel_df))) {
+                        self$results$reliabilityTable$addRow(rowKey = i, values = as.list(rel_df[i, , drop = FALSE]))
+                    }
+                    self$results$reliabilityTable$setNote(
+                        "relNote",
+                        "CR (Raykov's ω) includes within-factor error covariances when present. Recommended thresholds: α ≥ .70, CR ≥ .70, AVE ≥ .50 (Fornell & Larcker, 1981; Hair et al., 2021)."
+                    )
+                } else {
+                    self$results$reliabilityTable$setVisible(FALSE)
+                }
+
+                if (!is.null(disc_df) && nrow(disc_df) > 0L) {
+                    for (i in seq_len(nrow(disc_df))) {
+                        self$results$discriminantTable$addRow(rowKey = i, values = as.list(disc_df[i, , drop = FALSE]))
+                    }
+                    self$results$discriminantTable$setNote(
+                        "discNote",
+                        "Fornell-Larcker passes when |r| < √AVE for both factors. HTMT < .85 supports strict discriminant validity; < .90 is acceptable (Henseler et al., 2015)."
+                    )
+                } else {
+                    self$results$discriminantTable$setVisible(FALSE)
+                }
+            }
+
+            # --- 4. Parameter Estimates Tables ---
+            rg <- pe_raw[pe_raw$op == "~", , drop = FALSE]
+            if (isTRUE(opts$showEstimates)) {
+                # 4a. Factor Loadings (=~)
+                ld <- pe_raw[pe_raw$op == "=~", , drop = FALSE]
+                if (nrow(ld) > 0L) {
+                    for (i in seq_len(nrow(ld))) {
+                        self$results$loadingsTable$addRow(rowKey = i, values = list(
+                            group = resolve_grp(ld$group[i]),
+                            latent = ld$lhs[i],
+                            indicator = ld$rhs[i],
+                            est = ld$est[i],
+                            se = ld$se[i],
+                            z = ld$z[i],
+                            pvalue = ld$pvalue[i],
+                            ci_lower = ld$ci.lower[i],
+                            ci_upper = ld$ci.upper[i],
+                            std_all = ld$std.all[i],
+                            std_ci_lower = ld$std.ci.lower[i],
+                            std_ci_upper = ld$std.ci.upper[i]
+                        ))
+                    }
+                } else {
+                    self$results$loadingsTable$setVisible(FALSE)
+                }
+
+                # 4b. Structural Regressions (~)
+                if (nrow(rg) > 0L) {
+                    for (i in seq_len(nrow(rg))) {
+                        self$results$regressionsTable$addRow(rowKey = i, values = list(
+                            group = resolve_grp(rg$group[i]),
+                            from = rg$rhs[i],
+                            arrow = "→",
+                            to = rg$lhs[i],
+                            label = if (!is.null(rg$label[i])) rg$label[i] else "",
+                            est = rg$est[i],
+                            se = rg$se[i],
+                            z = rg$z[i],
+                            pvalue = rg$pvalue[i],
+                            ci_lower = rg$ci.lower[i],
+                            ci_upper = rg$ci.upper[i],
+                            std_all = rg$std.all[i],
+                            std_ci_lower = rg$std.ci.lower[i],
+                            std_ci_upper = rg$std.ci.upper[i]
+                        ))
+                    }
+                } else {
+                    self$results$regressionsTable$setVisible(FALSE)
+                }
+
+                # 4c. Covariances & Correlations (~~ where lhs != rhs)
+                cv <- pe_raw[pe_raw$op == "~~" & pe_raw$lhs != pe_raw$rhs, , drop = FALSE]
+                if (nrow(cv) > 0L) {
+                    for (i in seq_len(nrow(cv))) {
+                        self$results$covariancesTable$addRow(rowKey = i, values = list(
+                            group = resolve_grp(cv$group[i]),
+                            var1 = cv$lhs[i],
+                            arrow = "↔",
+                            var2 = cv$rhs[i],
+                            est = cv$est[i],
+                            se = cv$se[i],
+                            z = cv$z[i],
+                            pvalue = cv$pvalue[i],
+                            std_all = cv$std.all[i]
+                        ))
+                    }
+                } else {
+                    self$results$covariancesTable$setVisible(FALSE)
+                }
+
+                # 4d. Variances & Error Terms (~~ where lhs == rhs)
+                vr <- pe_raw[pe_raw$op == "~~" & pe_raw$lhs == pe_raw$rhs, , drop = FALSE]
+                lat_names <- unique(ld$lhs)
+                endo_names <- unique(c(ld$rhs, rg$lhs))
+                if (nrow(vr) > 0L) {
+                    for (i in seq_len(nrow(vr))) {
+                        vnm <- vr$lhs[i]
+                        vtype <- if (vnm %in% lat_names) {
+                            if (vnm %in% endo_names) "Disturbance (Latent Residual)" else "Exogenous Latent Variance"
+                        } else {
+                            if (vnm %in% endo_names) "Residual / Error Variance" else "Exogenous Observed Variance"
+                        }
+                        self$results$variancesTable$addRow(rowKey = i, values = list(
+                            group = resolve_grp(vr$group[i]),
+                            var = vnm,
+                            type = vtype,
+                            est = vr$est[i],
+                            se = vr$se[i],
+                            z = vr$z[i],
+                            pvalue = vr$pvalue[i],
+                            std_all = vr$std.all[i]
+                        ))
+                    }
+                }
+            }
+
+            # --- 5. Squared Multiple Correlations (R^2) ---
+            r2_raw <- tryCatch(lavaan::lavInspect(fit, "r2"), error = function(e) NULL)
+            lat_set <- unique(pe_raw$lhs[pe_raw$op == "=~"])
+            if (isTRUE(opts$showR2) && !is.null(r2_raw)) {
+                row_k <- 0L
+                if (is.list(r2_raw)) {
+                    for (g_i in seq_along(r2_raw)) {
+                        vec <- r2_raw[[g_i]]
+                        g_lbl <- if (!is.null(names(r2_raw)[g_i])) names(r2_raw)[g_i] else resolve_grp(g_i)
+                        for (nm in names(vec)) {
+                            row_k <- row_k + 1L
+                            self$results$r2Table$addRow(rowKey = row_k, values = list(
+                                group = g_lbl,
+                                var = nm,
+                                kind = if (nm %in% lat_set) "Latent" else "Observed",
+                                r2 = as.numeric(vec[[nm]])
+                            ))
+                        }
+                    }
+                } else if (is.numeric(r2_raw) && length(r2_raw) > 0L) {
+                    for (nm in names(r2_raw)) {
+                        row_k <- row_k + 1L
+                        self$results$r2Table$addRow(rowKey = row_k, values = list(
+                            group = "",
+                            var = nm,
+                            kind = if (nm %in% lat_set) "Latent" else "Observed",
+                            r2 = as.numeric(r2_raw[[nm]])
+                        ))
+                    }
+                }
+            }
+
+            # --- 6. Direct, Indirect & Total Effects (Mediation + Zhao et al. 2010) ---
+            dp_rows <- pe_raw[pe_raw$op == ":=", , drop = FALSE]
+            ind_summary_df <- NULL
+            if (nrow(dp_rows) > 0L) {
+                self$results$indirectTable$setVisible(TRUE)
+                meta <- built$indirect_meta
+                ci_used <- identical(se_opt, "bootstrap")
+                ind_list <- list()
+
+                # Pre-index meta labels -> effectType & pathDesc
+                for (i in seq_len(nrow(dp_rows))) {
+                    lbl <- dp_rows$lhs[i]
+                    m_idx <- match(lbl, meta$label)
+                    eff_type <- if (!is.na(m_idx)) meta$effectType[m_idx] else "Defined"
+                    path_desc <- if (!is.na(m_idx)) meta$pathDesc[m_idx] else dp_rows$rhs[i]
+
+                    med_cls <- ""
+                    pct_med <- NA_real_
+                    if (identical(eff_type, "Specific Indirect") && grepl(" -> ", path_desc, fixed = TRUE)) {
+                        node_seq <- strsplit(path_desc, " -> ", fixed = TRUE)[[1L]]
+                        src <- node_seq[1L]
+                        tgt <- node_seq[length(node_seq)]
+
+                        # Locate matching Direct and Total rows
+                        dir_lbls <- meta$label[meta$effectType == "Direct" & meta$pathDesc == paste0(src, " -> ", tgt)]
+                        tot_lbls <- meta$label[meta$effectType == "Total" & meta$pathDesc == paste0(src, " => ", tgt, " (total)")]
+
+                        dir_row <- if (length(dir_lbls) > 0L) dp_rows[dp_rows$lhs == dir_lbls[1L], , drop = FALSE] else NULL
+                        tot_row <- if (length(tot_lbls) > 0L) dp_rows[dp_rows$lhs == tot_lbls[1L], , drop = FALSE] else NULL
+
+                        cls_res <- amos_classify_mediation(
+                            direct_row = dir_row,
+                            ind_row    = dp_rows[i, , drop = FALSE],
+                            total_row  = tot_row,
+                            ci_used    = ci_used
+                        )
+                        med_cls <- cls_res$med_class
+                        pct_med <- cls_res$pct_mediated
+                    }
+
+                    row_vals <- list(
+                        label = lbl,
+                        effectType = eff_type,
+                        pathDesc = path_desc,
+                        est = dp_rows$est[i],
+                        se = dp_rows$se[i],
+                        z = dp_rows$z[i],
+                        pvalue = dp_rows$pvalue[i],
+                        ci_lower = dp_rows$ci.lower[i],
+                        ci_upper = dp_rows$ci.upper[i],
+                        std_all = dp_rows$std.all[i],
+                        std_ci_lower = dp_rows$std.ci.lower[i],
+                        std_ci_upper = dp_rows$std.ci.upper[i],
+                        pct_mediated = pct_med,
+                        med_class = med_cls
+                    )
+                    self$results$indirectTable$addRow(rowKey = i, values = row_vals)
+                    ind_list[[i]] <- as.data.frame(row_vals, stringsAsFactors = FALSE)
+                }
+                ind_summary_df <- do.call(rbind, ind_list)
+
+                if (ci_used) {
+                    self$results$indirectTable$setNote(
+                        "bootNote",
+                        paste0("Confidence intervals computed via ", opts$bootSamples,
+                               " bootstrap samples (", opts$bootCiType, "). ",
+                               "Classification follows Zhao, Lynch, & Chen (2010) evaluated on bootstrap CIs excluding 0.")
+                    )
+                } else {
+                    self$results$indirectTable$setNote(
+                        "deltaNote",
+                        "Delta-method SEs shown. For AMOS-style mediation testing, switch SE to Bootstrap under Estimation & Bootstrap."
+                    )
+                }
+            } else if (isTRUE(opts$autoIndirect)) {
+                self$results$indirectTable$setNote(
+                    "noMed",
+                    "No indirect paths (length ≥ 2) found in the structural model. Add paths such as X → M and M → Y."
+                )
+            }
+
+            # --- 7. Multi-Group Measurement & Structural Invariance ---
+            if (isTRUE(opts$runInvariance)) {
+                if (!has_group) {
+                    self$results$invarianceTable$setNote(
+                        "needGroup",
+                        "Select a Grouping Variable in the left panel to run Multi-Group Measurement & Structural Invariance."
+                    )
+                } else {
+                    private$.checkpoint()
+                    inv_df <- amos_run_invariance(
+                        syntax          = built$syntax,
+                        data            = df,
+                        group_var       = group_var,
+                        estimator       = estimator,
+                        missing         = missing_opt,
+                        std_lv          = isTRUE(opts$stdLv),
+                        has_regressions = nrow(built$edges) > 0L,
+                        ordered_arg     = treat_ordered
+                    )
+                    for (i in seq_len(nrow(inv_df))) {
+                        self$results$invarianceTable$addRow(rowKey = i, values = as.list(inv_df[i, , drop = FALSE]))
+                    }
+                    self$results$invarianceTable$setNote(
+                        "invRef",
+                        "Practical invariance criteria (Chen, 2007): ΔCFI ≥ -0.010 and ΔRMSEA ≤ +0.015 indicate invariance. Level 5 constrains structural regressions when present."
+                    )
+                }
+            }
+
+            # --- 8. Normality & Mardia Multivariate Test ---
+            if (isTRUE(opts$showNormality)) {
+                private$.checkpoint()
+                norm_res <- amos_compute_normality(df, obs_present)
+                if (nrow(norm_res$univariate) > 0L) {
+                    for (i in seq_len(nrow(norm_res$univariate))) {
+                        self$results$normalityTable$addRow(rowKey = i, values = as.list(norm_res$univariate[i, , drop = FALSE]))
+                    }
+                }
+                if (nrow(norm_res$mardia) > 0L) {
+                    for (i in seq_len(nrow(norm_res$mardia))) {
+                        self$results$mardiaTable$addRow(rowKey = i, values = as.list(norm_res$mardia[i, , drop = FALSE]))
+                    }
+                    self$results$mardiaTable$setNote(
+                        "mardiaNote",
+                        "Bentler (2005) recommends considering MLR/MLM or Bootstrap when multivariate kurtosis |c.r.| > 5.0."
+                    )
+                }
+            }
+
+            # --- 9. Mahalanobis d^2 Multivariate Outliers ---
+            if (isTRUE(opts$showOutliers)) {
+                out_df <- amos_compute_mahalanobis(df, obs_present, top_n = 15L)
+                if (nrow(out_df) > 0L) {
+                    for (i in seq_len(nrow(out_df))) {
+                        self$results$outliersTable$addRow(rowKey = i, values = as.list(out_df[i, , drop = FALSE]))
+                    }
+                    self$results$outliersTable$setNote(
+                        "mahalNote",
+                        "Computed on complete cases. p₁ is the chi-square tail probability; p₂ is the AMOS order-statistic probability. p₁ < .001 flags potential multivariate outliers."
+                    )
+                }
+            }
+
+            # --- 10. Correlation & Standardized Residuals (Local Misfit) ---
+            if (isTRUE(opts$showResiduals)) {
+                res_df <- amos_extract_residuals(
+                    fit = fit,
+                    threshold = opts$residThreshold,
+                    max_rows = 30L,
+                    group_labels = group_labels
+                )
+                if (nrow(res_df) > 0L) {
+                    for (i in seq_len(nrow(res_df))) {
+                        self$results$residualsTable$addRow(rowKey = i, values = as.list(res_df[i, , drop = FALSE]))
+                    }
+                } else {
+                    self$results$residualsTable$setNote(
+                        "noResid",
+                        paste0("No local misfit pairs exceeded |cor. residual| ≥ ", opts$residThreshold, " or |std. residual| ≥ 2.58.")
+                    )
+                }
+            }
+
+            # --- 11. Modification Indices (MI) ---
+            if (isTRUE(opts$showModIndices)) {
+                mi_df <- tryCatch(
+                    lavaan::modificationIndices(fit, sort. = TRUE, minimum.value = opts$miThreshold),
+                    error = function(e) NULL
+                )
+                if (!is.null(mi_df) && nrow(mi_df) > 0L) {
+                    max_mi_rows <- min(nrow(mi_df), 50L)
+                    for (i in seq_len(max_mi_rows)) {
+                        g_val <- if ("group" %in% names(mi_df)) resolve_grp(mi_df$group[i]) else ""
+                        self$results$miTable$addRow(rowKey = i, values = list(
+                            group = g_val,
+                            lhs = mi_df$lhs[i],
+                            op = mi_df$op[i],
+                            rhs = mi_df$rhs[i],
+                            mi = mi_df$mi[i],
+                            epc = mi_df$epc[i],
+                            sepc_all = if ("sepc.all" %in% names(mi_df)) mi_df$sepc.all[i] else NA_real_
+                        ))
+                    }
+                } else {
+                    self$results$miTable$setNote(
+                        "noMI",
+                        paste0("No modification indices exceeded the threshold (MI ≥ ", opts$miThreshold, ").")
+                    )
+                }
+            }
+
+            # --- 12. APA 7th Style Copy-Ready Summary ---
+            if (isTRUE(opts$showApa)) {
+                apa_html <- amos_generate_apa(
+                    fit_vals = list(
+                        chisq = chisq_val, df = df_model, pvalue = pval_val,
+                        cmin_df = cmin_df, cfi = cfi_val, tli = tli_val,
+                        rmsea = rmsea_val, rmsea_lo = rmsea_lo, rmsea_hi = rmsea_hi,
+                        srmr = srmr_val
+                    ),
+                    n_obs = n_obs,
+                    n_groups = n_groups,
+                    estimator = estimator,
+                    missing_opt = missing_opt,
+                    se_desc = se_desc,
+                    rel_df = rel_df,
+                    disc_df = disc_df,
+                    reg_df = rg,
+                    ind_df = ind_summary_df
+                )
+                self$results$apaSummary$setContent(apa_html)
+            }
+
+            # --- 13. Prepare State for AMOS Path Diagram ---
+            if (isTRUE(opts$showDiagram)) {
+                sel_g <- max(1L, min(as.integer(opts$diagramGroup), n_groups))
+                pe_plot <- pe_raw[pe_raw$group == sel_g, c("lhs", "op", "rhs", "est", "pvalue", "std.all"), drop = FALSE]
+                r2_plot <- if (is.list(r2_raw) && sel_g <= length(r2_raw)) {
+                    r2_raw[[sel_g]]
+                } else if (is.numeric(r2_raw)) {
+                    r2_raw
+                } else {
+                    NULL
+                }
+
+                fmt_f <- function(x) if (is.null(x) || is.na(x)) "NA" else sprintf("%.3f", x)
+                fit_badge <- paste0(
+                    "χ²(", if (!is.na(df_model)) as.integer(round(df_model)) else "NA", ") = ",
+                    if (!is.na(chisq_val)) sprintf("%.2f", chisq_val) else "NA",
+                    "  |  χ²/df = ", if (!is.na(cmin_df)) sprintf("%.2f", cmin_df) else "NA",
+                    "  |  CFI = ", fmt_f(cfi_val),
+                    "  |  TLI = ", fmt_f(tli_val),
+                    "  |  RMSEA = ", fmt_f(rmsea_val),
+                    "  |  SRMR = ", fmt_f(srmr_val)
+                )
+
+                diagram_state <- list(
+                    pe          = pe_plot,
+                    r2          = r2_plot,
+                    fit_badge   = fit_badge,
+                    group_label = if (has_group) resolve_grp(sel_g) else "",
+                    opts        = list(
+                        estimates  = opts$diagramEstimates,
+                        layout     = opts$diagramLayout,
+                        theme      = opts$diagramTheme,
+                        showErrors = isTRUE(opts$diagramShowErrors),
+                        showR2     = isTRUE(opts$diagramShowR2),
+                        showSig    = isTRUE(opts$diagramShowSig),
+                        dashNonSig = isTRUE(opts$diagramDashNonSig)
+                    )
+                )
+                self$results$diagram$setState(diagram_state)
+            }
+        },
+
+        .plotDiagram = function(image, ggtheme, theme, ...) {
+            state <- image$state
+            if (is.null(state)) return(FALSE)
+            amos_render_diagram(state)
+            TRUE
+        }
+    )
+)

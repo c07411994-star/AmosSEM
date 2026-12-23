@@ -1,0 +1,567 @@
+---
+name: amossem
+title: AMOS-Style Structural Equation Modeling
+jrs: '1.1'
+
+items:
+  - name: modelInfo
+    title: Notes for Model (AMOS Summary)
+    type: Html
+    visible: true
+
+  - name: apaSummary
+    title: APA 7th Style Results Summary
+    type: Html
+    visible: (showApa)
+
+  - name: diagram
+    title: AMOS Path Diagram
+    type: Image
+    width: 820
+    height: 560
+    renderFun: .plotDiagram
+    visible: (showDiagram)
+
+  - name: fitTable
+    title: Model Fit Summary
+    type: Table
+    rows: 1
+    visible: (showFit)
+    columns:
+      - name: chisq
+        title: χ² (CMIN)
+        type: number
+      - name: df
+        title: df
+        type: integer
+      - name: pvalue
+        title: p
+        type: number
+        format: zto,pvalue
+      - name: cmin_df
+        title: χ²/df (CMIN/DF)
+        type: number
+      - name: cfi
+        title: CFI
+        type: number
+      - name: tli
+        title: TLI
+        type: number
+      - name: rmsea
+        title: RMSEA
+        type: number
+      - name: rmsea_ci_lower
+        title: RMSEA Lower
+        superTitle: RMSEA 90% CI
+        type: number
+      - name: rmsea_ci_upper
+        title: RMSEA Upper
+        superTitle: RMSEA 90% CI
+        type: number
+      - name: srmr
+        title: SRMR
+        type: number
+      - name: gfi
+        title: GFI
+        type: number
+      - name: agfi
+        title: AGFI
+        type: number
+      - name: nfi
+        title: NFI
+        type: number
+      - name: aic
+        title: AIC
+        type: number
+      - name: bic
+        title: BIC
+        type: number
+
+  - name: reliabilityTable
+    title: Reliability & Convergent Validity (α, CR, AVE)
+    type: Table
+    visible: (showReliability)
+    columns:
+      - name: group
+        title: Group
+        type: text
+        visible: (groupVar)
+      - name: latent
+        title: Latent Factor
+        type: text
+      - name: n_items
+        title: Items
+        type: integer
+      - name: alpha
+        title: Cronbach's α
+        type: number
+      - name: cr
+        title: CR (ω)
+        type: number
+      - name: ave
+        title: AVE
+        type: number
+      - name: sqrt_ave
+        title: √AVE
+        type: number
+      - name: verdict
+        title: Assessment
+        type: text
+
+  - name: discriminantTable
+    title: Discriminant Validity (Fornell-Larcker & HTMT)
+    type: Table
+    visible: (showReliability)
+    columns:
+      - name: group
+        title: Group
+        type: text
+        visible: (groupVar)
+      - name: factor1
+        title: Factor 1
+        type: text
+      - name: factor2
+        title: Factor 2
+        type: text
+      - name: cor_lv
+        title: Factor r
+        type: number
+      - name: sqrt_ave1
+        title: √AVE (1)
+        type: number
+      - name: sqrt_ave2
+        title: √AVE (2)
+        type: number
+      - name: fl_verdict
+        title: Fornell-Larcker
+        type: text
+      - name: htmt
+        title: HTMT
+        type: number
+      - name: htmt_verdict
+        title: HTMT Assessment
+        type: text
+
+  - name: loadingsTable
+    title: Measurement Model (Factor Loadings)
+    type: Table
+    visible: (showEstimates)
+    columns:
+      - name: group
+        title: Group
+        type: text
+        visible: (groupVar)
+      - name: latent
+        title: Latent
+        type: text
+      - name: indicator
+        title: Indicator
+        type: text
+      - name: est
+        title: Estimate
+        type: number
+      - name: se
+        title: S.E.
+        type: number
+      - name: z
+        title: C.R. (z)
+        type: number
+      - name: pvalue
+        title: p
+        type: number
+        format: zto,pvalue
+      - name: ci_lower
+        title: Lower
+        superTitle: CI
+        type: number
+      - name: ci_upper
+        title: Upper
+        superTitle: CI
+        type: number
+      - name: std_all
+        title: Std. Estimate (β)
+        type: number
+      - name: std_ci_lower
+        title: Lower
+        superTitle: Std. CI
+        type: number
+      - name: std_ci_upper
+        title: Upper
+        superTitle: Std. CI
+        type: number
+
+  - name: regressionsTable
+    title: Structural Model (Regression Weights)
+    type: Table
+    visible: (showEstimates)
+    columns:
+      - name: group
+        title: Group
+        type: text
+        visible: (groupVar)
+      - name: from
+        title: Predictor
+        type: text
+      - name: arrow
+        title: ''
+        type: text
+      - name: to
+        title: Outcome
+        type: text
+      - name: label
+        title: Label
+        type: text
+      - name: est
+        title: Estimate (B)
+        type: number
+      - name: se
+        title: S.E.
+        type: number
+      - name: z
+        title: C.R. (z)
+        type: number
+      - name: pvalue
+        title: p
+        type: number
+        format: zto,pvalue
+      - name: ci_lower
+        title: Lower
+        superTitle: CI
+        type: number
+      - name: ci_upper
+        title: Upper
+        superTitle: CI
+        type: number
+      - name: std_all
+        title: Std. Estimate (β)
+        type: number
+      - name: std_ci_lower
+        title: Lower
+        superTitle: Std. CI
+        type: number
+      - name: std_ci_upper
+        title: Upper
+        superTitle: Std. CI
+        type: number
+
+  - name: covariancesTable
+    title: Covariances & Correlations
+    type: Table
+    visible: (showEstimates)
+    columns:
+      - name: group
+        title: Group
+        type: text
+        visible: (groupVar)
+      - name: var1
+        title: Variable 1
+        type: text
+      - name: arrow
+        title: ''
+        type: text
+      - name: var2
+        title: Variable 2
+        type: text
+      - name: est
+        title: Covariance
+        type: number
+      - name: se
+        title: S.E.
+        type: number
+      - name: z
+        title: C.R. (z)
+        type: number
+      - name: pvalue
+        title: p
+        type: number
+        format: zto,pvalue
+      - name: std_all
+        title: Correlation (r)
+        type: number
+
+  - name: variancesTable
+    title: Variances & Error Terms
+    type: Table
+    visible: (showEstimates)
+    columns:
+      - name: group
+        title: Group
+        type: text
+        visible: (groupVar)
+      - name: var
+        title: Variable
+        type: text
+      - name: type
+        title: Type
+        type: text
+      - name: est
+        title: Estimate
+        type: number
+      - name: se
+        title: S.E.
+        type: number
+      - name: z
+        title: C.R. (z)
+        type: number
+      - name: pvalue
+        title: p
+        type: number
+        format: zto,pvalue
+      - name: std_all
+        title: Std. Variance
+        type: number
+
+  - name: r2Table
+    title: Squared Multiple Correlations (R²)
+    type: Table
+    visible: (showR2)
+    columns:
+      - name: group
+        title: Group
+        type: text
+        visible: (groupVar)
+      - name: var
+        title: Endogenous Variable
+        type: text
+      - name: kind
+        title: Type
+        type: text
+      - name: r2
+        title: R²
+        type: number
+
+  - name: indirectTable
+    title: Direct, Indirect & Total Effects (Mediation)
+    type: Table
+    visible: (autoIndirect)
+    columns:
+      - name: label
+        title: Effect Name
+        type: text
+      - name: effectType
+        title: Type
+        type: text
+      - name: pathDesc
+        title: Path
+        type: text
+      - name: est
+        title: Estimate
+        type: number
+      - name: se
+        title: S.E.
+        type: number
+      - name: z
+        title: z
+        type: number
+      - name: pvalue
+        title: p
+        type: number
+        format: zto,pvalue
+      - name: ci_lower
+        title: Lower
+        superTitle: CI
+        type: number
+      - name: ci_upper
+        title: Upper
+        superTitle: CI
+        type: number
+      - name: std_all
+        title: Std. Estimate
+        type: number
+      - name: std_ci_lower
+        title: Lower
+        superTitle: Std. CI
+        type: number
+      - name: std_ci_upper
+        title: Upper
+        superTitle: Std. CI
+        type: number
+      - name: pct_mediated
+        title: "% Mediated"
+        type: number
+      - name: med_class
+        title: Classification
+        type: text
+
+  - name: invarianceTable
+    title: Multi-Group Measurement & Structural Invariance
+    type: Table
+    visible: (runInvariance)
+    columns:
+      - name: model
+        title: Invariance Level
+        type: text
+      - name: chisq
+        title: χ²
+        type: number
+      - name: df
+        title: df
+        type: integer
+      - name: cfi
+        title: CFI
+        type: number
+      - name: rmsea
+        title: RMSEA
+        type: number
+      - name: srmr
+        title: SRMR
+        type: number
+      - name: d_chisq
+        title: Δχ²
+        type: number
+      - name: d_df
+        title: Δdf
+        type: integer
+      - name: d_pvalue
+        title: p(Δχ²)
+        type: number
+        format: zto,pvalue
+      - name: d_cfi
+        title: ΔCFI
+        type: number
+      - name: d_rmsea
+        title: ΔRMSEA
+        type: number
+      - name: verdict
+        title: Assessment
+        type: text
+
+  - name: normalityTable
+    title: Assessment of Normality (AMOS Style Univariate)
+    type: Table
+    visible: (showNormality)
+    columns:
+      - name: var
+        title: Variable
+        type: text
+      - name: min_val
+        title: Min
+        type: number
+      - name: max_val
+        title: Max
+        type: number
+      - name: skew
+        title: Skew
+        type: number
+      - name: skew_cr
+        title: c.r. (Skew)
+        type: number
+      - name: kurt
+        title: Kurtosis
+        type: number
+      - name: kurt_cr
+        title: c.r. (Kurt)
+        type: number
+      - name: flag
+        title: Flag
+        type: text
+
+  - name: mardiaTable
+    title: Mardia's Multivariate Normality Test
+    type: Table
+    visible: (showNormality)
+    columns:
+      - name: metric
+        title: Metric
+        type: text
+      - name: value
+        title: Value
+        type: number
+      - name: df
+        title: df
+        type: integer
+      - name: cr
+        title: χ² / c.r. (z)
+        type: number
+      - name: pvalue
+        title: p
+        type: number
+        format: zto,pvalue
+      - name: assessment
+        title: Assessment
+        type: text
+
+  - name: outliersTable
+    title: Observations Farthest from the Centroid (Mahalanobis d²)
+    type: Table
+    visible: (showOutliers)
+    columns:
+      - name: rank
+        title: Rank
+        type: integer
+      - name: obs
+        title: Observation #
+        type: integer
+      - name: d_sq
+        title: Mahalanobis d²
+        type: number
+      - name: p1
+        title: p₁
+        type: number
+        format: zto,pvalue
+      - name: p2
+        title: p₂
+        type: number
+        format: zto,pvalue
+      - name: flag
+        title: Flag
+        type: text
+
+  - name: residualsTable
+    title: Correlation & Standardized Residuals (Local Misfit)
+    type: Table
+    visible: (showResiduals)
+    columns:
+      - name: group
+        title: Group
+        type: text
+        visible: (groupVar)
+      - name: var1
+        title: Variable 1
+        type: text
+      - name: var2
+        title: Variable 2
+        type: text
+      - name: cor_resid
+        title: Cor. Residual
+        type: number
+      - name: std_resid
+        title: Std. Residual (z)
+        type: number
+      - name: flag
+        title: Flag
+        type: text
+
+  - name: miTable
+    title: Modification Indices (MI)
+    type: Table
+    visible: (showModIndices)
+    columns:
+      - name: group
+        title: Group
+        type: text
+        visible: (groupVar)
+      - name: lhs
+        title: Left
+        type: text
+      - name: op
+        title: Op
+        type: text
+      - name: rhs
+        title: Right
+        type: text
+      - name: mi
+        title: M.I.
+        type: number
+      - name: epc
+        title: Par Change (EPC)
+        type: number
+      - name: sepc_all
+        title: Std. EPC
+        type: number
+
+  - name: syntaxOutput
+    title: Generated lavaan Syntax
+    type: Preformatted
+    visible: (showSyntax)
+...

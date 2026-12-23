@@ -1,0 +1,28 @@
+Package: AmosSEM
+Type: Package
+Title: AMOS-Style Structural Equation Modeling for jamovi
+Version: 1.1.0
+Date: 2026-12-23
+Author: AmosSEM Contributors
+Maintainer: AmosSEM Contributors <amossem@example.com>
+Description: An AMOS-inspired Structural Equation Modeling (SEM) and
+    Confirmatory Factor Analysis (CFA) module for jamovi powered by lavaan.
+    Supports native GUI construction of latent variables, structural paths,
+    covariances, automatic indirect/mediation effects with Zhao et al. (2010)
+    classification and bootstrap confidence intervals, CR/AVE/alpha/Fornell-Larcker/HTMT
+    reliability and validity, AMOS-style univariate and Mardia multivariate
+    normality, Mahalanobis d-squared outlier diagnostics, local residual misfit,
+    5-level multi-group invariance testing, modification indices, APA 7th draft
+    summaries, and pure-R AMOS-style path diagrams.
+License: GPL (>= 3)
+Encoding: UTF-8
+Imports:
+    jmvcore (>= 0.8.5),
+    R6,
+    lavaan (>= 0.6-12),
+    grid,
+    stats,
+    utils
+Suggests:
+    testthat
+RoxygenNote: 7.3.1

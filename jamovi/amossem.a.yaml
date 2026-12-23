@@ -1,0 +1,350 @@
+---
+name: amossem
+title: AMOS-Style SEM
+menuGroup: AmosSEM
+version: '1.1.0'
+jas: '1.2'
+
+options:
+  - name: data
+    type: Data
+    description:
+      R: the data as a data frame
+
+  - name: factors
+    title: Latent Variables (Measurement Model)
+    type: Array
+    default:
+      - label: F1
+        vars: []
+    template:
+      type: Group
+      elements:
+        - name: label
+          type: String
+          title: Latent Name
+        - name: vars
+          type: Variables
+          title: Observed Indicators
+          suggested:
+            - continuous
+            - ordinal
+          permitted:
+            - numeric
+
+  - name: doNotRun
+    title: Pause auto-run while editing model
+    type: Bool
+    default: false
+
+  - name: paths
+    title: Structural Paths (Regressions)
+    type: Array
+    default: []
+    template:
+      type: Group
+      elements:
+        - name: from
+          type: String
+          title: Predictor (From)
+        - name: to
+          type: String
+          title: Outcome (To)
+        - name: label
+          type: String
+          title: Parameter Label (Optional)
+
+  - name: covariances
+    title: Covariances / Error Correlations
+    type: Array
+    default: []
+    template:
+      type: Group
+      elements:
+        - name: var1
+          type: String
+          title: Variable 1
+        - name: var2
+          type: String
+          title: Variable 2
+
+  - name: autoIndirect
+    title: Compute Direct, Indirect & Total Effects (Mediation)
+    type: Bool
+    default: false
+
+  - name: definedParams
+    title: Custom Defined Parameters (e.g. ab := a * b)
+    type: Array
+    default: []
+    template:
+      type: Group
+      elements:
+        - name: name
+          type: String
+          title: Parameter Name
+        - name: expr
+          type: String
+          title: Formula
+
+  - name: customSyntax
+    title: Additional lavaan Syntax (Optional)
+    type: String
+    default: ''
+
+  - name: groupVar
+    title: Grouping Variable (Multi-Group)
+    type: Variable
+    suggested:
+      - nominal
+      - ordinal
+    permitted:
+      - factor
+    default:
+
+  - name: groupEqual
+    title: Cross-Group Equality Constraints
+    type: List
+    options:
+      - name: none
+        title: None (Configural / Unconstrained)
+      - name: loadings
+        title: Equal Factor Loadings (Metric)
+      - name: intercepts
+        title: Equal Loadings + Intercepts (Scalar)
+      - name: residuals
+        title: Equal Loadings + Intercepts + Residuals (Strict)
+      - name: regressions
+        title: Equal Structural Paths (Regressions)
+      - name: means
+        title: Equal Latent Means
+    default: none
+
+  - name: runInvariance
+    title: Measurement Invariance Comparison (Configural → Strict / Structural)
+    type: Bool
+    default: false
+
+  - name: estimator
+    title: Estimator
+    type: List
+    options:
+      - name: ML
+        title: ML (Maximum Likelihood - AMOS Default)
+      - name: MLR
+        title: MLR (Robust ML / Yuan-Bentler)
+      - name: MLM
+        title: MLM (Satorra-Bentler)
+      - name: WLSMV
+        title: WLSMV (Weighted Least Squares - Ordinal)
+      - name: ULS
+        title: ULS (Unweighted Least Squares)
+      - name: GLS
+        title: GLS (Generalized Least Squares)
+      - name: DWLS
+        title: DWLS (Diagonally Weighted Least Squares)
+    default: ML
+
+  - name: treatOrdered
+    title: Treat ordinal indicators as ordered categorical
+    type: Bool
+    default: false
+
+  - name: missing
+    title: Missing Data Handling
+    type: List
+    options:
+      - name: listwise
+        title: Listwise Deletion
+      - name: fiml
+        title: FIML (Full Information Maximum Likelihood)
+      - name: fiml.x
+        title: FIML (Including Exogenous X)
+    default: listwise
+
+  - name: seType
+    title: Standard Errors & Confidence Intervals
+    type: List
+    options:
+      - name: default
+        title: Automatic (Matches Estimator)
+      - name: standard
+        title: Standard
+      - name: robust.huber.white
+        title: Robust (Huber-White / Sandwich)
+      - name: robust.sem
+        title: Robust SEM (Satorra-Bentler)
+      - name: bootstrap
+        title: Bootstrap (AMOS Style)
+    default: default
+
+  - name: bootSamples
+    title: Bootstrap Samples
+    type: Integer
+    min: 100
+    max: 10000
+    default: 1000
+
+  - name: bootCiType
+    title: Bootstrap CI Type
+    type: List
+    options:
+      - name: perc
+        title: Percentile
+      - name: bca.simple
+        title: Bias-Corrected (BCa)
+      - name: norm
+        title: Normal Approximation
+    default: perc
+
+  - name: bootSeed
+    title: Bootstrap Random Seed (0 = Random)
+    type: Integer
+    min: 0
+    max: 999999
+    default: 1234
+
+  - name: ciLevel
+    title: Confidence Level (%)
+    type: Number
+    min: 50
+    max: 99.9
+    default: 95
+
+  - name: stdLv
+    title: Standardize Latent Variables (Var = 1 instead of Marker = 1)
+    type: Bool
+    default: false
+
+  - name: showFit
+    title: Model Fit Summary (CMIN/DF, CFI, TLI, RMSEA, SRMR, GFI, AGFI)
+    type: Bool
+    default: true
+
+  - name: showEstimates
+    title: Parameter Estimates Tables (Unstd & Std)
+    type: Bool
+    default: true
+
+  - name: showR2
+    title: Squared Multiple Correlations (R²)
+    type: Bool
+    default: true
+
+  - name: showReliability
+    title: Reliability & Validity (CR, AVE, α, Fornell-Larcker, HTMT)
+    type: Bool
+    default: true
+
+  - name: showApa
+    title: APA 7th Style Results Summary
+    type: Bool
+    default: true
+
+  - name: showNormality
+    title: Normality & Mardia Multivariate Test (AMOS Style)
+    type: Bool
+    default: false
+
+  - name: showOutliers
+    title: Mahalanobis d² Multivariate Outliers (Top 15)
+    type: Bool
+    default: false
+
+  - name: showResiduals
+    title: Standardized Residual Correlations (Local Misfit)
+    type: Bool
+    default: false
+
+  - name: residThreshold
+    title: Correlation Residual Flag Threshold
+    type: Number
+    min: 0
+    max: 1
+    default: 0.10
+
+  - name: showModIndices
+    title: Modification Indices (MI & Par Change)
+    type: Bool
+    default: false
+
+  - name: miThreshold
+    title: MI Threshold (AMOS Default = 4.0)
+    type: Number
+    min: 0
+    max: 1000
+    default: 4.0
+
+  - name: showSyntax
+    title: Show Generated lavaan Syntax
+    type: Bool
+    default: false
+
+  - name: showDiagram
+    title: Display AMOS-Style Path Diagram
+    type: Bool
+    default: true
+
+  - name: diagramEstimates
+    title: Estimates on Diagram
+    type: List
+    options:
+      - name: std
+        title: Standardized Estimates
+      - name: unstd
+        title: Unstandardized Estimates
+      - name: both
+        title: Both (Std / Unstd)
+      - name: none
+        title: Model Structure Only
+    default: std
+
+  - name: diagramLayout
+    title: Diagram Orientation
+    type: List
+    options:
+      - name: lr
+        title: Left to Right (AMOS Classic)
+      - name: tb
+        title: Top to Bottom
+    default: lr
+
+  - name: diagramTheme
+    title: Diagram Color Theme
+    type: List
+    options:
+      - name: amos
+        title: Classic AMOS (White & Black)
+      - name: modern
+        title: Modern Blue
+      - name: bw
+        title: Publication Grayscale
+    default: amos
+
+  - name: diagramShowErrors
+    title: Show Error / Disturbance Circles (e1, d1...)
+    type: Bool
+    default: true
+
+  - name: diagramShowR2
+    title: Show R² on Endogenous Variables
+    type: Bool
+    default: true
+
+  - name: diagramShowSig
+    title: Show Significance Stars (*, **, ***)
+    type: Bool
+    default: true
+
+  - name: diagramDashNonSig
+    title: Dashed Arrows for Non-Significant Paths (p ≥ .05)
+    type: Bool
+    default: true
+
+  - name: diagramGroup
+    title: Group Index to Plot (Multi-Group)
+    type: Integer
+    min: 1
+    max: 20
+    default: 1
+...

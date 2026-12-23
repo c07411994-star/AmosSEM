@@ -1,0 +1,145 @@
+name: AmosSEM R & Static Checks
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up R
+        uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - name: Install R dependencies (lavaan, R6)
+        shell: Rscript {0}
+        run: |
+          install.packages(c("lavaan", "R6"), repos = "https://packagemanager.posit.co/cran/__linux__/noble/latest")
+
+      - name: Run static YAML / R / JS consistency check
+        shell: python3 {0}
+        run: |
+          import os, re, sys, csv
+          errors = []
+          def read(rel):
+              with open(rel, "r", encoding="utf-8") as f:
+                  return f.read()
+
+          a_txt = read("jamovi/amossem.a.yaml")
+          a_opts = set(re.findall(r"^  - name:\s*([A-Za-z0-9_]+)\s*$", a_txt, re.M))
+          u_txt = read("jamovi/amossem.u.yaml")
+          r_txt = read("jamovi/amossem.r.yaml")
+          h_txt = read("R/amossem.h.R")
+          b_txt = read("R/amossem.b.R")
+          inv_txt = read("R/invariance.R")
+          psy_txt = read("R/psychometrics.R")
+
+          for opt in sorted(a_opts - {"data"}):
+              if opt not in u_txt:
+                  errors.append(f"Option '{opt}' missing in amossem.u.yaml")
+              if f'"{opt}"' not in h_txt:
+                  errors.append(f"Option '{opt}' missing in R/amossem.h.R")
+              if opt not in b_txt:
+                  errors.append(f"Option '{opt}' missing in R/amossem.b.R")
+
+          for m in re.findall(r"enable:\s*\(([A-Za-z0-9_]+)", u_txt):
+              if m not in a_opts:
+                  errors.append(f"Unknown enable option in .u.yaml: {m}")
+          for m in re.findall(r"visible:\s*\(([A-Za-z0-9_]+)\)", r_txt):
+              if m not in a_opts:
+                  errors.append(f"Unknown visible option in .r.yaml: {m}")
+
+          r_cols = re.findall(r"^      - name:\s*([A-Za-z0-9_]+)\s*$", r_txt, re.M)
+          for col in r_cols:
+              if f'name = "{col}"' not in h_txt:
+                  errors.append(f"Column '{col}' missing in R/amossem.h.R")
+              if col not in b_txt and col not in inv_txt and col not in psy_txt:
+                  errors.append(f"Column '{col}' not populated in R code")
+
+          for yf in ["jamovi/0000.yaml", "jamovi/amossem.a.yaml", "jamovi/amossem.u.yaml", "jamovi/amossem.r.yaml"]:
+              if "\t" in read(yf):
+                  errors.append(f"Tab indentation in {yf}")
+
+          def check_delims(p, is_js=False):
+              src = read(p)
+              stack = []
+              pairs = {")": "(", "]": "[", "}": "{"}
+              i, n, in_str, in_comment, line_no = 0, len(src), None, False, 1
+              while i < n:
+                  ch = src[i]
+                  nxt = src[i + 1] if i + 1 < n else ""
+                  if ch == "\n":
+                      in_comment = False
+                      line_no += 1
+                      i += 1
+                      continue
+                  if in_comment:
+                      i += 1
+                      continue
+                  if in_str:
+                      if ch == "\\":
+                          i += 2
+                          continue
+                      if ch == in_str:
+                          in_str = None
+                      i += 1
+                      continue
+                  if (not is_js and ch == "#") or (is_js and ch == "/" and nxt == "/"):
+                      in_comment = True
+                      i += 1
+                      continue
+                  if ch in ('"', "'") or (not is_js and ch == "`"):
+                      in_str = ch
+                      i += 1
+                      continue
+                  if ch in "([{":
+                      stack.append((ch, line_no))
+                  elif ch in ")]}":
+                      if not stack or stack[-1][0] != pairs[ch]:
+                          errors.append(f"Unmatched {ch} in {p}:{line_no}")
+                          return
+                      stack.pop()
+                  i += 1
+              if stack:
+                  errors.append(f"Unclosed {stack} in {p}")
+
+          for root, _, files in os.walk("."):
+              if ".git" in root:
+                  continue
+              for fn in sorted(files):
+                  if fn.endswith(".R"):
+                      check_delims(os.path.join(root, fn), is_js=False)
+                  elif fn.endswith(".js"):
+                      check_delims(os.path.join(root, fn), is_js=True)
+
+          if errors:
+              print("ERRORS:\n" + "\n".join(errors))
+              sys.exit(1)
+          print(f"[OK] Verified {len(a_opts)} options and {len(r_cols)} table columns with zero errors.")
+
+      - name: Run R parse & full lavaan test suite
+        env:
+          AMOS_TEST_OUT: ci_artifacts
+        shell: Rscript {0}
+        run: |
+          for (f in list.files("R", pattern = "\\.R$", full.names = TRUE)) {
+            parse(f)
+            cat("[OK] Parsed:", f, "\n")
+          }
+          parse("build_module.R")
+          source("tests/test_amossem.R")
+
+      - name: Upload rendered AMOS path diagrams
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: amos-path-diagrams
+          path: ci_artifacts/*.png
+          if-no-files-found: ignore
