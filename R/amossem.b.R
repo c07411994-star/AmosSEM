@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM: Main jamovi Analysis Implementation (R6 Class) — v1.2.0
+# AmosSEM: Main jamovi Analysis Implementation (R6 Class) — v1.3.0
 # ==============================================================================
 
 amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
@@ -190,14 +190,30 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
             # Manual run / pause gate while editing complex models
             if (isTRUE(opts$doNotRun)) {
                 if (isTRUE(opts$showSyntax)) {
+                    df_prev <- as.data.frame(data)
+                    if (has_group && group_var %in% names(df_prev)) {
+                        df_prev[[group_var]] <- as.factor(df_prev[[group_var]])
+                    }
+                    ctrl_prev <- amos_prepare_controls(
+                        data           = df_prev,
+                        factors        = opts$factors,
+                        paths          = merged_paths,
+                        covariances    = merged_covs,
+                        control_vars   = opts$controlVars,
+                        control_target = opts$controlTarget,
+                        covary_exog    = isTRUE(opts$controlCovaryExog),
+                        group_var      = if (has_group) group_var else NULL,
+                        treat_ordered  = isTRUE(opts$treatOrdered)
+                    )
                     preview <- amos_build_model(
                         factors       = opts$factors,
-                        paths         = merged_paths,
-                        covariances   = merged_covs,
+                        paths         = ctrl_prev$paths,
+                        covariances   = ctrl_prev$covariances,
                         definedParams = opts$definedParams,
                         customSyntax  = opts$customSyntax,
                         autoIndirect  = isTRUE(opts$autoIndirect),
-                        n_groups      = n_groups
+                        n_groups      = n_groups,
+                        control_vars  = ctrl_prev$ctrl_cols
                     )
                     self$results$syntaxOutput$setContent(
                         if (preview$has_model) preview$syntax else "# No model specified yet."
@@ -210,7 +226,7 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                     "AmosSEM — Editing Paused (Auto-Run Deferred)",
                     paste0(
                         "<p style='margin:0;'>Estimation is paused while <b>Pause auto-run while editing model</b> is checked. ",
-                        "Finish dragging latent indicators, structural paths, or moderations, then uncheck it to estimate the model.</p>"
+                        "Finish dragging latent indicators, structural paths, control variables, or moderations, then uncheck it to estimate the model.</p>"
                     ),
                     tone = "info"
                 ))
@@ -251,15 +267,33 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 }
             }
 
+            # Run One-Click Control Variables Preparation (auto dummy coding, path injection, exog latent covariances)
+            ctrl_prep <- amos_prepare_controls(
+                data           = df,
+                factors        = mod_prep$factors,
+                paths          = mod_prep$paths,
+                covariances    = merged_covs,
+                control_vars   = opts$controlVars,
+                control_target = opts$controlTarget,
+                covary_exog    = isTRUE(opts$controlCovaryExog),
+                group_var      = if (has_group) group_var else NULL,
+                treat_ordered  = isTRUE(opts$treatOrdered)
+            )
+            df <- ctrl_prep$data
+            if (length(ctrl_prep$notes) > 0L) {
+                notes <- c(notes, ctrl_prep$notes)
+            }
+
             # Build lavaan syntax from prepared inputs
             built <- amos_build_model(
                 factors       = mod_prep$factors,
-                paths         = mod_prep$paths,
-                covariances   = merged_covs,
+                paths         = ctrl_prep$paths,
+                covariances   = ctrl_prep$covariances,
                 definedParams = opts$definedParams,
                 customSyntax  = opts$customSyntax,
                 autoIndirect  = isTRUE(opts$autoIndirect),
-                n_groups      = n_groups
+                n_groups      = n_groups,
+                control_vars  = ctrl_prep$ctrl_cols
             )
 
             if (isTRUE(opts$showSyntax)) {
@@ -279,6 +313,7 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                         "<ol style='margin:6px 0 0 18px; padding:0;'>",
                         "<li><b>Latent Variables</b>: Drag observed indicators into each factor (F1, F2, ...). Scroll freely for 4+ factors!</li>",
                         "<li><b>Structural Paths (&rarr;)</b>: Drag predictors into each Outcome box (no manual typing needed).</li>",
+                        "<li><b>Control Variables (Covariates)</b>: Drag demographic/control variables once — automatically controls structural paths &amp; dummy-codes categories!</li>",
                         "<li><b>Moderation (X &rarr; Y by W)</b>: Drag X, Y, and W — auto-centers &amp; creates X&times;W + Simple Slopes!</li>",
                         "<li><b>Covariances (&harr;)</b>: Select 2 items and click &rarr; to add error or factor covariances.</li>",
                         "</ol>"
@@ -644,23 +679,45 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 }
 
                 if (nrow(rg) > 0L) {
-                    for (i in seq_len(nrow(rg))) {
+                    mod_int_names <- if (length(mod_prep$mod_specs) > 0L) {
+                        vapply(mod_prep$mod_specs, function(s) s$int_name, character(1))
+                    } else character(0)
+                    rg_roles <- ifelse(
+                        rg$rhs %in% ctrl_prep$ctrl_cols, "Control",
+                        ifelse(rg$rhs %in% mod_int_names | grepl("^Mod_.+_x_.+$", rg$rhs), "Moderation", "Focal")
+                    )
+                    role_rank <- ifelse(rg_roles == "Focal", 1L, ifelse(rg_roles == "Moderation", 2L, 3L))
+                    ord_idx <- order(rg$group, role_rank, seq_len(nrow(rg)))
+                    rg_ord <- rg[ord_idx, , drop = FALSE]
+                    roles_ord <- rg_roles[ord_idx]
+                    for (i in seq_len(nrow(rg_ord))) {
                         self$results$regressionsTable$addRow(rowKey = i, values = list(
-                            group = resolve_grp(rg$group[i]),
-                            from = sub("^Mod_(.+)_x_(.+)$", "\\1 × \\2", rg$rhs[i]),
+                            group = resolve_grp(rg_ord$group[i]),
+                            from = amos_format_var_display(rg_ord$rhs[i], ctrl_prep$ctrl_display_map),
                             arrow = "→",
-                            to = rg$lhs[i],
-                            label = if (!is.null(rg$label[i])) rg$label[i] else "",
-                            est = rg$est[i],
-                            se = rg$se[i],
-                            z = rg$z[i],
-                            pvalue = rg$pvalue[i],
-                            ci_lower = rg$ci.lower[i],
-                            ci_upper = rg$ci.upper[i],
-                            std_all = rg$std.all[i],
-                            std_ci_lower = rg$std.ci.lower[i],
-                            std_ci_upper = rg$std.ci.upper[i]
+                            to = rg_ord$lhs[i],
+                            role = roles_ord[i],
+                            label = if (!is.null(rg_ord$label[i])) rg_ord$label[i] else "",
+                            est = rg_ord$est[i],
+                            se = rg_ord$se[i],
+                            z = rg_ord$z[i],
+                            pvalue = rg_ord$pvalue[i],
+                            ci_lower = rg_ord$ci.lower[i],
+                            ci_upper = rg_ord$ci.upper[i],
+                            std_all = rg_ord$std.all[i],
+                            std_ci_lower = rg_ord$std.ci.lower[i],
+                            std_ci_upper = rg_ord$std.ci.upper[i]
                         ))
+                    }
+                    if (length(ctrl_prep$ctrl_orig) > 0L) {
+                        self$results$regressionsTable$setNote(
+                            "ctrlNote",
+                            paste0(
+                                "Controlled for: ", paste(ctrl_prep$ctrl_orig, collapse = ", "),
+                                " (applied to: ", paste(ctrl_prep$ctrl_targets, collapse = ", "), "). ",
+                                "Rows are ordered Focal → Moderation → Control."
+                            )
+                        )
                     }
                 } else {
                     self$results$regressionsTable$setVisible(FALSE)
@@ -671,9 +728,9 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                     for (i in seq_len(nrow(cv))) {
                         self$results$covariancesTable$addRow(rowKey = i, values = list(
                             group = resolve_grp(cv$group[i]),
-                            var1 = sub("^Mod_(.+)_x_(.+)$", "\\1 × \\2", cv$lhs[i]),
+                            var1 = amos_format_var_display(cv$lhs[i], ctrl_prep$ctrl_display_map),
                             arrow = "↔",
-                            var2 = sub("^Mod_(.+)_x_(.+)$", "\\1 × \\2", cv$rhs[i]),
+                            var2 = amos_format_var_display(cv$rhs[i], ctrl_prep$ctrl_display_map),
                             est = cv$est[i],
                             se = cv$se[i],
                             z = cv$z[i],
@@ -698,7 +755,7 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                         }
                         self$results$variancesTable$addRow(rowKey = i, values = list(
                             group = resolve_grp(vr$group[i]),
-                            var = sub("^Mod_(.+)_x_(.+)$", "\\1 × \\2", vnm),
+                            var = amos_format_var_display(vnm, ctrl_prep$ctrl_display_map),
                             type = vtype,
                             est = vr$est[i],
                             se = vr$se[i],
@@ -876,7 +933,8 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                         mod_specs    = mod_prep$mod_specs,
                         edges_df     = built$edges,
                         ci_level     = opts$ciLevel,
-                        group_labels = group_labels
+                        group_labels = group_labels,
+                        control_vars = ctrl_prep$ctrl_cols
                     )
                     if (nrow(modmed_df) > 0L) {
                         self$results$modMedTable$setVisible(TRUE)
@@ -1061,7 +1119,10 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                     disc_df = disc_df,
                     reg_df = rg,
                     ind_df = ind_summary_df,
-                    slopes_df = slopes_df
+                    slopes_df = slopes_df,
+                    control_vars_desc = ctrl_prep$ctrl_orig,
+                    control_cols = ctrl_prep$ctrl_cols,
+                    control_targets = ctrl_prep$ctrl_targets
                 )
                 self$results$apaSummary$setContent(apa_html)
             }
@@ -1090,18 +1151,22 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 )
 
                 diagram_state <- list(
-                    pe          = pe_plot,
-                    r2          = r2_plot,
-                    fit_badge   = fit_badge,
-                    group_label = if (has_group) resolve_grp(sel_g) else "",
-                    opts        = list(
-                        estimates  = opts$diagramEstimates,
-                        layout     = opts$diagramLayout,
-                        theme      = opts$diagramTheme,
-                        showErrors = isTRUE(opts$diagramShowErrors),
-                        showR2     = isTRUE(opts$diagramShowR2),
-                        showSig    = isTRUE(opts$diagramShowSig),
-                        dashNonSig = isTRUE(opts$diagramDashNonSig)
+                    pe             = pe_plot,
+                    r2             = r2_plot,
+                    fit_badge      = fit_badge,
+                    group_label    = if (has_group) resolve_grp(sel_g) else "",
+                    control_cols   = ctrl_prep$ctrl_cols,
+                    control_orig   = ctrl_prep$ctrl_orig,
+                    control_labels = ctrl_prep$ctrl_display_map,
+                    opts           = list(
+                        estimates    = opts$diagramEstimates,
+                        layout       = opts$diagramLayout,
+                        theme        = opts$diagramTheme,
+                        showErrors   = isTRUE(opts$diagramShowErrors),
+                        showR2       = isTRUE(opts$diagramShowR2),
+                        showSig      = isTRUE(opts$diagramShowSig),
+                        dashNonSig   = isTRUE(opts$diagramDashNonSig),
+                        showControls = isTRUE(opts$diagramShowControls)
                     )
                 )
                 self$results$diagram$setState(diagram_state)

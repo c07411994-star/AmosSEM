@@ -753,7 +753,10 @@ amos_generate_apa <- function(
     disc_df = NULL,
     reg_df = NULL,
     ind_df = NULL,
-    slopes_df = NULL
+    slopes_df = NULL,
+    control_vars_desc = character(0),
+    control_cols = character(0),
+    control_targets = character(0)
 ) {
     fmt_p <- function(p) {
         if (is.null(p) || is.na(p)) return("<i>p</i> = NA")
@@ -809,6 +812,17 @@ amos_generate_apa <- function(
 
     parts <- c(paste0("<p style='margin:0 0 6px 0;'>", p1, "</p>"))
 
+    # Control variables summary sentence
+    if (!is.null(control_vars_desc) && length(control_vars_desc) > 0L) {
+        tgt_txt <- if (!is.null(control_targets) && length(control_targets) > 0L) {
+            paste0(" (applied to ", paste(control_targets, collapse = ", "), ")")
+        } else ""
+        parts <- c(parts, paste0(
+            "<p style='margin:0 0 6px 0;'>All structural paths were estimated while controlling for ",
+            paste(control_vars_desc, collapse = ", "), tgt_txt, ".</p>"
+        ))
+    }
+
     # Measurement reliability / validity sentence
     if (!is.null(rel_df) && nrow(rel_df) > 0L) {
         crs <- rel_df$cr[!is.na(rel_df$cr)]
@@ -835,9 +849,14 @@ amos_generate_apa <- function(
         }
     }
 
-    # Significant structural paths summary (up to 6 paths)
+    # Significant focal structural paths summary (excluding control paths, up to 6 paths)
     if (!is.null(reg_df) && nrow(reg_df) > 0L) {
-        sig_reg <- reg_df[!is.na(reg_df$pvalue) & reg_df$pvalue < 0.05, , drop = FALSE]
+        focal_reg <- if (!is.null(control_cols) && length(control_cols) > 0L) {
+            reg_df[!(reg_df$rhs %in% control_cols), , drop = FALSE]
+        } else {
+            reg_df
+        }
+        sig_reg <- focal_reg[!is.na(focal_reg$pvalue) & focal_reg$pvalue < 0.05, , drop = FALSE]
         if (nrow(sig_reg) > 0L) {
             n_show <- min(nrow(sig_reg), 6L)
             descs <- vapply(seq_len(n_show), function(i) {

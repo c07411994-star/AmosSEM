@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM v1.2.0: Comprehensive Verification Test Suite (run with R + lavaan)
+# AmosSEM v1.3.0: Comprehensive Verification Test Suite (run with R + lavaan)
 # Tests:
 #   1. Model syntax builder + automatic mediation + 2nd-order CFA syntax
 #   2. Full SEM + Mediation + Standardized CIs + Zhao et al. (2010) classification
@@ -12,12 +12,14 @@
 #   6. Edge cases: seType = "default" with MLR, multi-group reliability
 #   7. One-Step Moderation: Latent×Latent DMC, Latent×Binary, 1st-stage ModMed IMM
 #   8. 4-Latent-Factor CFA/SEM (Support, Engagement, Performance, Autonomy)
+#   9. One-Click Control Variables (all_endo, outcomes_only, +moderation, Unicode, pure CFA)
 # ==============================================================================
 
 source("R/model_builder.R")
 source("R/invariance.R")
 source("R/psychometrics.R")
 source("R/moderation.R")
+source("R/controls.R")
 source("R/amos_diagram.R")
 
 stopifnot(requireNamespace("lavaan", quietly = TRUE))
@@ -153,7 +155,7 @@ stopifnot(nrow(inv_cfa) == 4L)
 
 demo_df <- utils::read.csv("data/amos_demo.csv", stringsAsFactors = FALSE)
 demo_df$Group <- as.factor(demo_df$Group)
-stopifnot(nrow(demo_df) == 300L && ncol(demo_df) == 16L)
+stopifnot(nrow(demo_df) == 300L && ncol(demo_df) == 18L)
 
 demo_built <- amos_build_model(
     factors = list(
@@ -436,4 +438,182 @@ amos_render_diagram(list(
 grDevices::dev.off()
 stopifnot(file.exists(png_4f) && file.info(png_4f)$size > 1000)
 
-cat("[PASS] Test 8 passed.\n\n=== ALL 8 AmosSEM v1.2.0 TESTS PASSED SUCCESSFULLY! ===\n")
+cat("[PASS] Test 8 passed.\n")
+
+cat("\n[Test 9] One-Click Control Variables (all_endo, outcomes_only, +moderation, Unicode, pure CFA)...\n")
+base_f3 <- list(
+    list(label = "Support",     vars = c("s1", "s2", "s3", "s4")),
+    list(label = "Engagement",  vars = c("e1", "e2", "e3", "e4")),
+    list(label = "Performance", vars = c("p1", "p2", "p3", "p4"))
+)
+base_p3 <- list(
+    list(from = "Support",    to = "Engagement",  label = ""),
+    list(from = "Engagement", to = "Performance", label = ""),
+    list(from = "Support",    to = "Performance", label = "")
+)
+
+# 9a. Age (continuous) + Edu (3-level categorical) -> all_endo + covary_exog + autoIndirect
+cp_9a <- amos_prepare_controls(
+    data = demo_df,
+    factors = base_f3,
+    paths = base_p3,
+    covariances = list(),
+    control_vars = c("Age", "Edu"),
+    control_target = "all_endo",
+    covary_exog = TRUE
+)
+stopifnot(length(cp_9a$ctrl_cols) == 3L) # Age + 2 Edu dummies (ref: Bachelor)
+stopifnot(identical(cp_9a$ctrl_orig, c("Age", "Edu")))
+stopifnot(all(c("Engagement", "Performance") %in% cp_9a$ctrl_targets))
+stopifnot(length(cp_9a$paths) == 9L) # 3 focal + 3 controls * 2 endogenous
+stopifnot(length(cp_9a$covariances) == 3L) # Support ~~ Age, Support ~~ Ctrl_Edu_Master, Support ~~ Ctrl_Edu_PhD
+
+built_9a <- amos_build_model(
+    factors = base_f3,
+    paths = cp_9a$paths,
+    covariances = cp_9a$covariances,
+    autoIndirect = TRUE,
+    n_groups = 1L,
+    control_vars = cp_9a$ctrl_cols
+)
+# Ensure mediation tracing ignores control variables as sources
+stopifnot(nrow(built_9a$indirect_meta) > 0L)
+stopifnot(!any(grepl("Age|Ctrl_Edu", built_9a$indirect_meta$pathDesc)))
+
+fit_9a <- lavaan::sem(built_9a$syntax, data = cp_9a$data)
+stopifnot(lavaan::lavInspect(fit_9a, "converged"))
+pe_9a <- lavaan::parameterEstimates(fit_9a, standardized = TRUE, ci = TRUE)
+rg_9a <- pe_9a[pe_9a$op == "~", , drop = FALSE]
+ctrl_rg_9a <- rg_9a[rg_9a$rhs %in% cp_9a$ctrl_cols, , drop = FALSE]
+stopifnot(nrow(ctrl_rg_9a) == 6L)
+stopifnot(!any(is.na(ctrl_rg_9a$se)))
+cv_9a <- pe_9a[pe_9a$op == "~~" & pe_9a$lhs == "Support" & (pe_9a$rhs %in% cp_9a$ctrl_cols), , drop = FALSE]
+stopifnot(nrow(cv_9a) == 3L)
+
+# APA draft must mention controlling for Age, Edu
+fm_9a <- lavaan::fitMeasures(fit_9a)
+apa_9a <- amos_generate_apa(
+    fit_vals = list(
+        chisq = fm_9a[["chisq"]], df = fm_9a[["df"]], pvalue = fm_9a[["pvalue"]],
+        cmin_df = fm_9a[["chisq"]] / fm_9a[["df"]],
+        cfi = fm_9a[["cfi"]], tli = fm_9a[["tli"]],
+        rmsea = fm_9a[["rmsea"]], rmsea_lo = fm_9a[["rmsea.ci.lower"]],
+        rmsea_hi = fm_9a[["rmsea.ci.upper"]], srmr = fm_9a[["srmr"]]
+    ),
+    n_obs = nrow(demo_df), n_groups = 1L, estimator = "ML",
+    missing_opt = "listwise", se_desc = "Automatic (ML default)",
+    reg_df = rg_9a,
+    control_vars_desc = cp_9a$ctrl_orig,
+    control_cols = cp_9a$ctrl_cols,
+    control_targets = cp_9a$ctrl_targets
+)
+stopifnot(grepl("controlling for Age, Edu", apa_9a))
+
+# Diagram rendering both hidden and shown controls
+png_ctrl_hidden <- file.path(out_dir, "diagram_ctrl_hidden.png")
+grDevices::png(png_ctrl_hidden, width = 1100, height = 760, res = 130)
+amos_render_diagram(list(
+    pe = pe_9a, r2 = lavaan::lavInspect(fit_9a, "r2"),
+    fit_badge = "SEM with Controls Hidden (Age, Edu)",
+    group_label = "",
+    control_cols = cp_9a$ctrl_cols,
+    control_orig = cp_9a$ctrl_orig,
+    control_labels = cp_9a$ctrl_display_map,
+    opts = list(estimates = "std", layout = "lr", theme = "modern",
+                showErrors = TRUE, showR2 = TRUE, showSig = TRUE,
+                dashNonSig = TRUE, showControls = FALSE)
+))
+grDevices::dev.off()
+stopifnot(file.exists(png_ctrl_hidden) && file.info(png_ctrl_hidden)$size > 1000)
+
+png_ctrl_shown <- file.path(out_dir, "diagram_ctrl_shown.png")
+grDevices::png(png_ctrl_shown, width = 1100, height = 760, res = 130)
+amos_render_diagram(list(
+    pe = pe_9a, r2 = lavaan::lavInspect(fit_9a, "r2"),
+    fit_badge = "SEM with Controls Shown (Age, Edu)",
+    group_label = "",
+    control_cols = cp_9a$ctrl_cols,
+    control_orig = cp_9a$ctrl_orig,
+    control_labels = cp_9a$ctrl_display_map,
+    opts = list(estimates = "std", layout = "lr", theme = "modern",
+                showErrors = TRUE, showR2 = TRUE, showSig = TRUE,
+                dashNonSig = TRUE, showControls = TRUE)
+))
+grDevices::dev.off()
+stopifnot(file.exists(png_ctrl_shown) && file.info(png_ctrl_shown)$size > 1000)
+
+# 9b. outcomes_only -> controls predict Performance only (not Engagement)
+cp_9b <- amos_prepare_controls(
+    data = demo_df, factors = base_f3, paths = base_p3,
+    control_vars = c("Age", "Edu"),
+    control_target = "outcomes_only",
+    covary_exog = TRUE
+)
+stopifnot(identical(cp_9b$ctrl_targets, "Performance"))
+stopifnot(length(cp_9b$paths) == 6L) # 3 focal + 3 controls * 1 outcome
+stopifnot(!any(vapply(cp_9b$paths, function(p) p$from %in% cp_9b$ctrl_cols && p$to == "Engagement", logical(1))))
+
+# 9c. Controls + One-Step Moderation (Support x Autonomy -> Engagement -> Performance)
+mp_9c <- amos_prepare_moderation(
+    data = demo_df,
+    factors = list(
+        list(label = "Support",     vars = c("s1", "s2", "s3", "s4")),
+        list(label = "Engagement",  vars = c("e1", "e2", "e3", "e4")),
+        list(label = "Performance", vars = c("p1", "p2", "p3", "p4")),
+        list(label = "Autonomy",    vars = c("w1", "w2", "w3"))
+    ),
+    paths = list(
+        list(from = "Engagement", to = "Performance", label = ""),
+        list(from = "Support",    to = "Performance", label = "")
+    ),
+    moderations = list(list(predictor = "Support", outcome = "Engagement", moderator = "Autonomy")),
+    mod_method = "composite",
+    center = TRUE
+)
+cp_9c <- amos_prepare_controls(
+    data = mp_9c$data,
+    factors = mp_9c$factors,
+    paths = mp_9c$paths,
+    control_vars = c("Age", "Edu"),
+    control_target = "all_endo",
+    covary_exog = TRUE
+)
+built_9c <- amos_build_model(
+    factors = mp_9c$factors, paths = cp_9c$paths,
+    covariances = cp_9c$covariances, n_groups = 1L,
+    control_vars = cp_9c$ctrl_cols
+)
+fit_9c <- lavaan::sem(built_9c$syntax, data = cp_9c$data)
+stopifnot(lavaan::lavInspect(fit_9c, "converged"))
+sl_9c <- amos_compute_simple_slopes(fit_9c, cp_9c$data, mp_9c$mod_specs)
+stopifnot(nrow(sl_9c) == 3L && !any(is.na(sl_9c$se)))
+mm_9c <- amos_compute_modmed(fit_9c, mp_9c$mod_specs, built_9c$edges, control_vars = cp_9c$ctrl_cols)
+stopifnot(nrow(mm_9c) >= 1L && !any(grepl("Age|Ctrl_Edu", mm_9c$med_path)))
+
+# 9d. Unicode / Chinese categorical control names & levels
+demo_zh <- demo_df
+demo_zh[["教育程度"]] <- factor(
+    ifelse(demo_df$Edu == "Bachelor", "大學", ifelse(demo_df$Edu == "Master", "碩士", "博士")),
+    levels = c("大學", "碩士", "博士")
+)
+cp_9d <- amos_prepare_controls(
+    data = demo_zh, factors = base_f3, paths = base_p3,
+    control_vars = "教育程度", control_target = "all_endo", covary_exog = TRUE
+)
+stopifnot(length(cp_9d$ctrl_cols) == 2L)
+stopifnot(all(grepl("^Ctrl_v1_c", cp_9d$ctrl_cols)))
+stopifnot(any(grepl("教育程度 \\(碩士 vs 大學\\)", unlist(cp_9d$ctrl_display_map))))
+built_9d <- amos_build_model(
+    factors = base_f3, paths = cp_9d$paths, covariances = cp_9d$covariances,
+    n_groups = 1L, control_vars = cp_9d$ctrl_cols
+)
+fit_9d <- lavaan::sem(built_9d$syntax, data = cp_9d$data)
+stopifnot(lavaan::lavInspect(fit_9d, "converged"))
+
+# 9e. Pure CFA (no structural paths) -> graceful note, zero crash
+cp_9e <- amos_prepare_controls(
+    data = demo_df, factors = base_f3, paths = list(),
+    control_vars = c("Age", "Edu")
+)
+stopifnot(length(cp_9e$ctrl_cols) == 0L && length(cp_9e$notes) >= 1L)
+cat("[PASS] Test 9 passed.\n\n=== ALL 9 AmosSEM v1.3.0 TESTS PASSED SUCCESSFULLY! ===\n")

@@ -62,6 +62,13 @@ children:
             events:
               change: './amossem.events::onObsVarsChanged'
       - type: TargetLayoutBox
+        label: Control Variables (Covariates — Auto-Applied to Paths)
+        children:
+          - type: VariablesListBox
+            name: controlVars
+            height: small
+            isTarget: true
+      - type: TargetLayoutBox
         label: Grouping Variable (Multi-Group)
         children:
           - type: VariablesListBox
@@ -127,6 +134,12 @@ children:
                                 change: './amossem.events::onChange_structuralModels'
                               template:
                                 type: TermLabel
+      - type: ComboBox
+        name: controlTarget
+        enable: (controlVars)
+      - type: CheckBox
+        name: controlCovaryExog
+        enable: (controlVars)
 
   - type: CollapseBox
     label: Moderation (Path X → Y Moderated by W)
@@ -391,6 +404,9 @@ children:
             enable: (showDiagram)
           - type: CheckBox
             name: diagramDashNonSig
+            enable: (showDiagram)
+          - type: CheckBox
+            name: diagramShowControls
             enable: (showDiagram)
           - type: TextBox
             name: diagramGroup

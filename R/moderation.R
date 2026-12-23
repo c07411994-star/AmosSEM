@@ -600,13 +600,15 @@ amos_compute_simple_slopes <- function(
 #' @param edges_df data.frame of model regressions (columns: from, to)
 #' @param ci_level Numeric confidence level (default 95)
 #' @param group_labels Optional character vector of group labels
+#' @param control_vars Optional character vector of control variable columns to ignore
 #' @return data.frame with group, stage, med_path, moderator, imm, se, z, pvalue, ci_lower, ci_upper, verdict
 amos_compute_modmed <- function(
     fit,
     mod_specs,
     edges_df,
     ci_level = 95,
-    group_labels = character(0)
+    group_labels = character(0),
+    control_vars = character(0)
 ) {
     empty_df <- data.frame(
         group = character(0), stage = character(0), med_path = character(0),
@@ -696,7 +698,13 @@ amos_compute_modmed <- function(
             }
 
             # 2nd-stage moderated mediation: X0 -> M (sp$x = M), M -> Y (sp$y = Y) moderated by W
-            upstream <- unique(edges_df$from[edges_df$to == sp$x & edges_df$from != sp$y & edges_df$from != sp$w & !is_mod_term(edges_df$from)])
+            upstream <- unique(edges_df$from[
+                edges_df$to == sp$x &
+                edges_df$from != sp$y &
+                edges_df$from != sp$w &
+                !is_mod_term(edges_df$from) &
+                !(edges_df$from %in% control_vars)
+            ])
             for (x0 in upstream) {
                 key <- paste("2nd", g, x0, sp$x, sp$y, sp$w, sep = "|||")
                 if (key %in% seen_keys) next

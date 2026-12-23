@@ -208,6 +208,9 @@ items:
       - name: to
         title: Outcome
         type: text
+      - name: role
+        title: Path Type
+        type: text
       - name: label
         title: Label
         type: text

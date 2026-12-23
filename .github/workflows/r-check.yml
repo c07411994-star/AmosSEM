@@ -51,6 +51,7 @@ jobs:
           inv_txt = read("R/invariance.R")
           psy_txt = read("R/psychometrics.R")
           mod_txt = read("R/moderation.R")
+          ctrl_txt = read("R/controls.R")
 
           for opt in sorted(a_opts - {"data"}):
               if opt not in u_txt:
@@ -71,7 +72,7 @@ jobs:
           for col in r_cols:
               if f'name = "{col}"' not in h_txt:
                   errors.append(f"Column '{col}' missing in R/amossem.h.R")
-              if col not in b_txt and col not in inv_txt and col not in psy_txt and col not in mod_txt:
+              if col not in b_txt and col not in inv_txt and col not in psy_txt and col not in mod_txt and col not in ctrl_txt:
                   errors.append(f"Column '{col}' not populated in R code")
 
           for yf in ["jamovi/0000.yaml", "jamovi/amossem.a.yaml", "jamovi/amossem.u.yaml", "jamovi/amossem.r.yaml"]:

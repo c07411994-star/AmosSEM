@@ -29,8 +29,9 @@ amos_safe_label <- function(lbl) {
 #' Find all simple directed paths of length >= 2 in a DAG (for mediation)
 #' @param edges data.frame with columns from, to, eff_label
 #' @param max_depth integer maximum path length to prevent explosion
+#' @param exclude_sources character vector of source nodes to ignore (e.g., control variables)
 #' @return list of path records
-amos_find_mediation_paths <- function(edges, max_depth = 5L) {
+amos_find_mediation_paths <- function(edges, max_depth = 5L, exclude_sources = character(0)) {
     if (is.null(edges) || nrow(edges) == 0L) return(list())
 
     nodes <- unique(c(edges$from, edges$to))
@@ -66,6 +67,7 @@ amos_find_mediation_paths <- function(edges, max_depth = 5L) {
     }
 
     for (start_node in nodes) {
+        if (start_node %in% exclude_sources || grepl("^Mod_.+_x_.+$", start_node)) next
         dfs(start_node, start_node, character(0))
     }
 
@@ -81,6 +83,7 @@ amos_find_mediation_paths <- function(edges, max_depth = 5L) {
 #' @param customSyntax Character scalar of extra lavaan lines
 #' @param autoIndirect Logical, whether to auto-generate indirect & total effects
 #' @param n_groups Integer, number of groups (1 for single-group)
+#' @param control_vars Character vector of control variable column names (excluded from auto mediation/labels)
 #' @return List with syntax, latents, edges, covs, indirect_meta, has_model
 amos_build_model <- function(
     factors = list(),
@@ -89,7 +92,8 @@ amos_build_model <- function(
     definedParams = list(),
     customSyntax = "",
     autoIndirect = FALSE,
-    n_groups = 1L
+    n_groups = 1L,
+    control_vars = character(0)
 ) {
     lines <- character(0)
     latents <- list()
@@ -128,8 +132,9 @@ amos_build_model <- function(
             if (!nzchar(fr) || !nzchar(to) || identical(fr, to)) next
 
             # Assign automatic label only when needed for single-group autoIndirect
+            # (skip control variable edges so lavaan syntax remains clean)
             eff_lbl <- ul
-            if (!nzchar(eff_lbl) && isTRUE(autoIndirect) && n_groups <= 1L) {
+            if (!nzchar(eff_lbl) && isTRUE(autoIndirect) && n_groups <= 1L && !(fr %in% control_vars)) {
                 eff_lbl <- paste0("b_", length(edge_from) + 1L)
             }
 
@@ -200,7 +205,7 @@ amos_build_model <- function(
 
     def_lines <- character(0)
     if (isTRUE(autoIndirect) && nrow(edges_df) > 0L && n_groups <= 1L) {
-        med_paths <- amos_find_mediation_paths(edges_df)
+        med_paths <- amos_find_mediation_paths(edges_df, exclude_sources = control_vars)
         if (length(med_paths) > 0L) {
             pair_keys <- unique(vapply(med_paths, function(m) paste0(m$source, "|||", m$target), character(1)))
             ind_counter <- 0L

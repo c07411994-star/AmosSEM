@@ -245,6 +245,15 @@ amos_render_diagram <- function(state) {
         return(invisible(NULL))
     }
 
+    ctrl_cols <- if (!is.null(state$control_cols)) as.character(state$control_cols) else character(0)
+    ctrl_orig <- if (!is.null(state$control_orig)) as.character(state$control_orig) else character(0)
+    ctrl_labels <- if (!is.null(state$control_labels)) state$control_labels else list()
+    show_controls <- isTRUE(opts$showControls)
+    controls_hidden <- length(ctrl_cols) > 0L && !show_controls
+    if (controls_hidden) {
+        pe <- pe[!(pe$lhs %in% ctrl_cols | pe$rhs %in% ctrl_cols), , drop = FALSE]
+    }
+
     load_df <- pe[pe$op == "=~", , drop = FALSE]
     reg_df  <- pe[pe$op == "~", , drop = FALSE]
     cov_df  <- pe[pe$op == "~~" & pe$lhs != pe$rhs, , drop = FALSE]
@@ -629,7 +638,9 @@ amos_render_diagram <- function(state) {
             amos_draw_rect(nd$x, nd$y, nd$rx, nd$ry, fill = pal$obs_fill, border = pal$obs_border, lwd = 1.4)
         }
 
-        pretty_nm <- if (grepl("^Mod_(.+)_x_(.+)$", nm)) {
+        pretty_nm <- if (length(ctrl_labels) > 0L && (nm %in% names(ctrl_labels))) {
+            as.character(ctrl_labels[[nm]])
+        } else if (grepl("^Mod_(.+)_x_(.+)$", nm)) {
             sub("^Mod_(.+)_x_(.+)$", "\\1 × \\2", nm)
         } else {
             nm
@@ -697,6 +708,9 @@ amos_render_diagram <- function(state) {
         )
     }
     legend_parts <- character(0)
+    if (controls_hidden && length(ctrl_orig) > 0L) {
+        legend_parts <- c(legend_parts, paste0("Controls (hidden): ", paste(ctrl_orig, collapse = ", ")))
+    }
     if (isTRUE(opts$showSig) && !identical(opts$estimates, "none")) {
         legend_parts <- c(legend_parts, "* p < .05, ** p < .01, *** p < .001")
     }

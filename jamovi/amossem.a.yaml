@@ -2,7 +2,7 @@
 name: amossem
 title: AMOS-Style SEM
 menuGroup: AmosSEM
-version: '1.2.0'
+version: '1.3.0'
 jas: '1.2'
 
 options:
@@ -43,6 +43,33 @@ options:
       - numeric
       - factor
     default: []
+
+  - name: controlVars
+    title: Control Variables (Covariates)
+    type: Variables
+    suggested:
+      - continuous
+      - ordinal
+      - nominal
+    permitted:
+      - numeric
+      - factor
+    default: []
+
+  - name: controlTarget
+    title: Apply Control Variables To
+    type: List
+    options:
+      - name: all_endo
+        title: All Endogenous Variables (Mediators & Outcomes)
+      - name: outcomes_only
+        title: Final Outcomes Only (Terminal Y)
+    default: all_endo
+
+  - name: controlCovaryExog
+    title: Allow Controls to Covary with Exogenous Latents
+    type: Bool
+    default: true
 
   - name: doNotRun
     title: Pause auto-run while editing model
@@ -412,6 +439,11 @@ options:
     title: Dashed Arrows for Non-Significant Paths (p ≥ .05)
     type: Bool
     default: true
+
+  - name: diagramShowControls
+    title: Show Control Variable Paths in Diagram
+    type: Bool
+    default: false
 
   - name: diagramGroup
     title: Group Index to Plot (Multi-Group)
