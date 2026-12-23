@@ -627,9 +627,9 @@ if (identical(Sys.getenv("CI"), "true")) {
 }
 if (has_jmv && has_pkg) {
     # 10a. Fresh empty launch (regression guard for private$.init() crash)
-    # Use 0-row data.frame for zero-variable launch (avoids upstream jmvcore::select()
-    # quirk when length(varsRequired) == 0 && nrow(df) > 0), plus 300-row no-model launch.
-    res_empty <- AmosSEM::amossem(data = demo_df[0, , drop = FALSE])
+    # Use 0x0 data.frame() for zero-variable launch (avoids upstream jmvcore::select()
+    # bug when length(varsRequired) == 0 && ncol(df) > 0), plus 300-row no-model launch.
+    res_empty <- AmosSEM::amossem(data = data.frame())
     stopifnot(grepl("Quick Start", res_empty$modelInfo$content))
     stopifnot(!isTRUE(res_empty$simpleSlopesTable$visible))
     stopifnot(!isTRUE(res_empty$modMedTable$visible))
