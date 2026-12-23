@@ -4,7 +4,14 @@
 #   source("build_module.R")
 # ==============================================================================
 
-message("=== AmosSEM jamovi Module Builder ===")
+if (!file.exists("DESCRIPTION") || !dir.exists("jamovi")) {
+    stop("Please run source('build_module.R') from inside the AmosSEM folder (containing DESCRIPTION and jamovi/).", call. = FALSE)
+}
+
+desc_lines <- readLines("DESCRIPTION", warn = FALSE)
+ver_line <- desc_lines[grepl("^Version:", desc_lines)]
+pkg_ver <- if (length(ver_line) > 0L) trimws(sub("^Version:", "", ver_line[1L])) else "unknown"
+message("=== AmosSEM v", pkg_ver, " jamovi Module Builder ===")
 
 # 1. Increase download timeout (the `node` package from repo.jamovi.org is large
 #    and often exceeds R's default 60-second timeout)
@@ -34,16 +41,31 @@ if (!requireNamespace("lavaan", quietly = TRUE)) {
     install.packages("lavaan", repos = "https://cran.r-project.org")
 }
 
-# 2. Check jamovi installation path
+# 3. Clean stale build/ artifacts so previous versions never linger
+if (dir.exists("build")) {
+    message("Cleaning previous build/ cache...")
+    unlink("build", recursive = TRUE)
+}
+
+# 4. Check jamovi installation path
 message("Checking jamovi installation...")
-jmvtools::check()
+chk_status <- jmvtools::check()
+if (is.numeric(chk_status) && length(chk_status) == 1L && chk_status != 0L) {
+    stop("jmvtools::check() failed (exit code ", chk_status, "). Ensure jamovi is installed in /Applications (macOS) or Program Files (Windows).", call. = FALSE)
+}
 
-# 3. Regenerate headers & compile jamovi UI/results from YAML
+# 5. Regenerate headers & compile jamovi UI/results from YAML
 message("Preparing AmosSEM module...")
-jmvtools::prepare(pkg = ".")
+prep_status <- jmvtools::prepare(pkg = ".")
+if (is.numeric(prep_status) && length(prep_status) == 1L && prep_status != 0L) {
+    stop("jmvtools::prepare(pkg = '.') failed (exit code ", prep_status, "). See compiler output above.", call. = FALSE)
+}
 
-# 4. Build .jmo package and install directly into jamovi
+# 6. Build .jmo package and install directly into jamovi
 message("Building and installing AmosSEM into jamovi...")
-jmvtools::install(pkg = ".")
+inst_status <- jmvtools::install(pkg = ".")
+if (is.numeric(inst_status) && length(inst_status) == 1L && inst_status != 0L) {
+    stop("jmvtools::install(pkg = '.') failed (exit code ", inst_status, "). See compiler output above.", call. = FALSE)
+}
 
-message("=== Done! Restart or open jamovi and look for 'AmosSEM' on the top ribbon. ===")
+message("=== Done! AmosSEM v", pkg_ver, " installed. Restart or open jamovi and look for 'AmosSEM' on the top ribbon. ===")

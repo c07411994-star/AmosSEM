@@ -254,7 +254,7 @@ jobs:
 
   release:
     needs: build
-    if: github.event_name == 'push' && !cancelled()
+    if: "!cancelled()"
     runs-on: ubuntu-latest
     permissions:
       contents: write
