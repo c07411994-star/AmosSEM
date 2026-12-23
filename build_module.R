@@ -40,10 +40,10 @@ jmvtools::check()
 
 # 3. Regenerate headers & compile jamovi UI/results from YAML
 message("Preparing AmosSEM module...")
-jmvtools::prepare(home = ".")
+jmvtools::prepare(pkg = ".")
 
 # 4. Build .jmo package and install directly into jamovi
 message("Building and installing AmosSEM into jamovi...")
-jmvtools::install(home = ".")
+jmvtools::install(pkg = ".")
 
 message("=== Done! Restart or open jamovi and look for 'AmosSEM' on the top ribbon. ===")
