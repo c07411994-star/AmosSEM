@@ -2,7 +2,7 @@
 name: amossem
 title: AMOS-Style SEM
 menuGroup: AmosSEM
-version: '1.3.0'
+version: '1.3.1'
 jas: '1.2'
 
 options:

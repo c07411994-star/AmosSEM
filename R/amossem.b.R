@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM: Main jamovi Analysis Implementation (R6 Class) — v1.3.0
+# AmosSEM: Main jamovi Analysis Implementation (R6 Class) — v1.3.1
 # ==============================================================================
 
 amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
@@ -9,18 +9,25 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
         .init = function() {
             ci_title <- paste0(self$options$ciLevel, "% CI")
             std_ci_title <- paste0(self$options$ciLevel, "% Std. CI")
+            set_super <- function(tbl, col_name, title) {
+                if (!is.null(tbl) && (col_name %in% names(tbl$columns))) {
+                    tbl$getColumn(col_name)$setSuperTitle(title)
+                }
+            }
             for (tbl_name in c("loadingsTable", "regressionsTable", "indirectTable", "simpleSlopesTable", "modMedTable")) {
                 tbl <- self$results[[tbl_name]]
-                if (!is.null(tbl)) {
-                    if (!is.null(tbl$getColumn("ci_lower"))) {
-                        tbl$getColumn("ci_lower")$setSuperTitle(ci_title)
-                        tbl$getColumn("ci_upper")$setSuperTitle(ci_title)
-                    }
-                    if (!is.null(tbl$getColumn("std_ci_lower"))) {
-                        tbl$getColumn("std_ci_lower")$setSuperTitle(std_ci_title)
-                        tbl$getColumn("std_ci_upper")$setSuperTitle(std_ci_title)
-                    }
-                }
+                set_super(tbl, "ci_lower", ci_title)
+                set_super(tbl, "ci_upper", ci_title)
+            }
+            for (tbl_name in c("loadingsTable", "regressionsTable", "indirectTable")) {
+                tbl <- self$results[[tbl_name]]
+                set_super(tbl, "std_ci_lower", std_ci_title)
+                set_super(tbl, "std_ci_upper", std_ci_title)
+            }
+            if (is.null(self$options$moderations) || length(self$options$moderations) == 0L) {
+                self$results$simpleSlopesTable$setVisible(FALSE)
+                self$results$modMedTable$setVisible(FALSE)
+                self$results$modPlot$setVisible(FALSE)
             }
         },
 
@@ -950,7 +957,7 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                     }
                 }
 
-                if (isTRUE(opts$showModPlot) && nrow(slopes_df) > 0L) {
+                if (isTRUE(opts$showModPlot) && !is.null(slopes_df) && nrow(slopes_df) > 0L) {
                     self$results$modPlot$setVisible(TRUE)
                     sel_m <- max(1L, min(as.integer(opts$modPlotIndex), length(mod_prep$mod_specs)))
                     sel_g <- max(1L, min(as.integer(opts$diagramGroup), n_groups))
@@ -987,6 +994,8 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                         sd_x        = sd_x_plot,
                         slopes_df   = sub_sl
                     ))
+                } else {
+                    self$results$modPlot$setVisible(FALSE)
                 }
             }
 

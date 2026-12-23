@@ -1,10 +1,12 @@
-# AmosSEM v1.3.0 — AMOS-Style Structural Equation Modeling for jamovi
+# AmosSEM v1.3.1 — AMOS-Style Structural Equation Modeling for jamovi
 
 **AmosSEM** 是一套專為 **jamovi** 設計、以 **R (`lavaan`)** 為核心的 **AMOS 風格結構方程模型（SEM / CFA）模組**。借鏡 `pathj` 最順手的「拖拉式路徑建構」，並加入 **一鍵控制變項（Control Variables / Covariates）** 與 **無腦一步驟調節效果分析**，同時以純 R + `lavaan` 實作完整信效度、常態／離群值診斷、5 層恆等性、**AMOS 風格路徑圖** 與 APA 7th 摘要草稿，無需安裝 `semPlot` 或 `semTools`。
 
 ---
 
-## v1.3.0 最新升級：一鍵控制變項（Control Variables）
+## v1.3.1 修復與 v1.3.0 升級：啟動穩定性 + 一鍵控制變項（Control Variables）
+
+- **v1.3.1 修復**：修正 jamovi 開啟分析時於 `private$.init()` 誤呼叫 `tbl$getColumn("std_ci_lower")` 所致之閃退錯誤（改為先檢查 `names(tbl$columns)` 並於無調節項時預設隱藏調節表格），且 CI 改為安裝真實 `jmvcore` 並執行完整端對端測試。
 
 只要將人口統計或背景變項（如 `Age`、`Edu`、中文類別如 `教育程度`）拖入左側 **`Control Variables (Covariates)`** 欄位，其餘**全部自動完成**：
 - **自動控制路徑**：一鍵將控制變項加入所有內生變項（中介與依變項 `All Endogenous`，預設），或切換為僅控制最終依變項（`Final Outcomes Only`）。
@@ -17,7 +19,7 @@
 
 ---
 
-## 核心使用者體驗亮點（v1.2.0 – v1.3.0）
+## 核心使用者體驗亮點（v1.2.0 – v1.3.1）
 
 1. **借鏡 `pathj` 的零打字拖拉建模（Zero-Typing Drag & Drop）**
    - 定義好 **Latent Variables**（及選填的 **Observed SEM Variables**）後，右側 **Structural Paths (`Outcome ← Predictors`)**、**Moderation (`X → Y by W`)** 與 **Covariances (`Select Pairs`)** 自動帶出所有因素與變項，直接拖拉或點選 `→` 即可，免手動打字。
@@ -28,9 +30,9 @@
 
 ---
 
-## 對標評測：IBM SPSS AMOS vs `jmv::cfa` vs `pathj` / `SEMLj` vs `AmosSEM v1.3.0`
+## 對標評測：IBM SPSS AMOS vs `jmv::cfa` vs `pathj` / `SEMLj` vs `AmosSEM v1.3.1`
 
-| 功能維度 | IBM SPSS AMOS | jamovi `jmv::cfa` | `pathj` / `SEMLj` | **AmosSEM v1.3.0** |
+| 功能維度 | IBM SPSS AMOS | jamovi `jmv::cfa` | `pathj` / `SEMLj` | **AmosSEM v1.3.1** |
 | :--- | :---: | :---: | :---: | :---: |
 | 一鍵控制變項（Covariates） | 手動拉箭頭 | ❌ | 手動逐條設定 | ✅ **拖入一欄自動套用**（含自動虛擬編碼＋圖表一鍵隱藏） |
 | 路徑建構操作 | 畫布拖拉 | 表單（僅 CFA） | 拖拉 `Supplier` | ✅ **借鏡 `pathj` 零打字拖拉**（含 4+ 因素捲動修復） |

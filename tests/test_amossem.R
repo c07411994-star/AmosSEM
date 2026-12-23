@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM v1.3.0: Comprehensive Verification Test Suite (run with R + lavaan)
+# AmosSEM v1.3.1: Comprehensive Verification Test Suite (run with R + lavaan)
 # Tests:
 #   1. Model syntax builder + automatic mediation + 2nd-order CFA syntax
 #   2. Full SEM + Mediation + Standardized CIs + Zhao et al. (2010) classification
@@ -13,6 +13,7 @@
 #   7. One-Step Moderation: Latent×Latent DMC, Latent×Binary, 1st-stage ModMed IMM
 #   8. 4-Latent-Factor CFA/SEM (Support, Engagement, Performance, Autonomy)
 #   9. One-Click Control Variables (all_endo, outcomes_only, +moderation, Unicode, pure CFA)
+#  10. Real jmvcore End-to-End Integration (empty launch, pause, full SEM+ctrl+mod, MG, CFA)
 # ==============================================================================
 
 source("R/model_builder.R")
@@ -616,4 +617,110 @@ cp_9e <- amos_prepare_controls(
     control_vars = c("Age", "Edu")
 )
 stopifnot(length(cp_9e$ctrl_cols) == 0L && length(cp_9e$notes) >= 1L)
-cat("[PASS] Test 9 passed.\n\n=== ALL 9 AmosSEM v1.3.0 TESTS PASSED SUCCESSFULLY! ===\n")
+cat("[PASS] Test 9 passed.\n")
+
+cat("\n[Test 10] Real jmvcore End-to-End Integration...\n")
+has_jmv <- requireNamespace("jmvcore", quietly = TRUE)
+has_pkg <- requireNamespace("AmosSEM", quietly = TRUE)
+if (identical(Sys.getenv("CI"), "true")) {
+    stopifnot(has_jmv, has_pkg)
+}
+if (has_jmv && has_pkg) {
+    # 10a. Fresh empty launch (regression guard for private$.init() crash)
+    res_empty <- AmosSEM::amossem(data = demo_df)
+    stopifnot(grepl("Quick Start", res_empty$modelInfo$content))
+    stopifnot(!isTRUE(res_empty$simpleSlopesTable$visible))
+
+    # 10b. Pause mode (doNotRun = TRUE) with syntax preview
+    res_pause <- AmosSEM::amossem(
+        data = demo_df,
+        factors = base_f3,
+        structuralModels = list(list(), list(list("Support")), list(list("Support"), list("Engagement"))),
+        controlVars = c("Age", "Edu"),
+        doNotRun = TRUE,
+        showSyntax = TRUE
+    )
+    stopifnot(grepl("Editing Paused", res_pause$modelInfo$content))
+    stopifnot(grepl("Age", res_pause$syntaxOutput$content))
+
+    # 10c. Full SEM + Controls + Moderation + Mediation + CovPairs + Diagnostics + Custom 90% CI
+    full_f4 <- list(
+        list(label = "Support",     vars = c("s1", "s2", "s3", "s4")),
+        list(label = "Engagement",  vars = c("e1", "e2", "e3", "e4")),
+        list(label = "Performance", vars = c("p1", "p2", "p3", "p4")),
+        list(label = "Autonomy",    vars = c("w1", "w2", "w3"))
+    )
+    res_full <- AmosSEM::amossem(
+        data = demo_df,
+        factors = full_f4,
+        structuralModels = list(list(), list(list("Support")), list(list("Support"), list("Engagement")), list()),
+        controlVars = c("Age", "Edu"),
+        controlTarget = "all_endo",
+        controlCovaryExog = TRUE,
+        moderations = list(list(predictor = list("Support"), outcome = list("Engagement"), moderator = list("Autonomy"))),
+        modMethod = "composite",
+        covPairs = list(list(i1 = "s1", i2 = "s2")),
+        autoIndirect = TRUE,
+        ciLevel = 90,
+        showNormality = TRUE,
+        showOutliers = TRUE,
+        showResiduals = TRUE,
+        showModIndices = TRUE,
+        showSyntax = TRUE,
+        showDiagram = TRUE,
+        showModPlot = TRUE
+    )
+    stopifnot(res_full$fitTable$rowCount == 1L)
+    cfi_10c <- res_full$fitTable$asDF$cfi[1L]
+    stopifnot(is.finite(cfi_10c))
+    stopifnot(identical(res_full$loadingsTable$getColumn("ci_lower")$superTitle, "90% CI"))
+    stopifnot(identical(res_full$loadingsTable$getColumn("std_ci_lower")$superTitle, "90% Std. CI"))
+    stopifnot(identical(res_full$simpleSlopesTable$getColumn("ci_lower")$superTitle, "90% CI"))
+    stopifnot(identical(res_full$modMedTable$getColumn("ci_lower")$superTitle, "90% CI"))
+    reg_df_10c <- res_full$regressionsTable$asDF
+    stopifnot(all(c("Focal", "Moderation", "Control") %in% reg_df_10c$role))
+    stopifnot(res_full$indirectTable$rowCount > 0L)
+    stopifnot(res_full$simpleSlopesTable$rowCount >= 3L)
+    stopifnot(res_full$modMedTable$rowCount >= 1L)
+    stopifnot(res_full$reliabilityTable$rowCount == 4L)
+    stopifnot(res_full$discriminantTable$rowCount == 6L)
+    stopifnot(res_full$normalityTable$rowCount > 0L)
+    stopifnot(res_full$mardiaTable$rowCount == 2L)
+    stopifnot(res_full$outliersTable$rowCount > 0L)
+    stopifnot(!is.null(res_full$diagram$state))
+    stopifnot(!is.null(res_full$modPlot$state))
+
+    png_10c_diag <- file.path(out_dir, "diagram_jmvcore_full.png")
+    grDevices::png(png_10c_diag, width = 1100, height = 760, res = 130)
+    amos_render_diagram(res_full$diagram$state)
+    grDevices::dev.off()
+    stopifnot(file.exists(png_10c_diag) && file.info(png_10c_diag)$size > 1000)
+
+    png_10c_mod <- file.path(out_dir, "modplot_jmvcore_full.png")
+    grDevices::png(png_10c_mod, width = 900, height = 600, res = 130)
+    amos_render_moderation_plot(res_full$modPlot$state)
+    grDevices::dev.off()
+    stopifnot(file.exists(png_10c_mod) && file.info(png_10c_mod)$size > 1000)
+
+    # 10d. Multi-group + Invariance
+    res_mg <- AmosSEM::amossem(
+        data = demo_df,
+        factors = base_f3,
+        structuralModels = list(list(), list(list("Support")), list(list("Support"), list("Engagement"))),
+        groupVar = "Group",
+        runInvariance = TRUE
+    )
+    stopifnot(res_mg$invarianceTable$rowCount >= 4L)
+
+    # 10e. Pure CFA + Controls graceful skip
+    res_cfa <- AmosSEM::amossem(
+        data = demo_df,
+        factors = base_f3,
+        controlVars = c("Age", "Edu")
+    )
+    stopifnot(grepl("no structural paths exist yet", res_cfa$modelInfo$content))
+
+    cat("[PASS] Test 10 passed.\n\n=== ALL 10 AmosSEM v1.3.1 TESTS PASSED SUCCESSFULLY! ===\n")
+} else {
+    cat("[SKIP] Test 10 skipped (jmvcore or installed AmosSEM package not available locally).\n")
+}

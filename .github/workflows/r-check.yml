@@ -19,10 +19,10 @@ jobs:
         with:
           use-public-rspm: true
 
-      - name: Install R dependencies (lavaan, R6)
+      - name: Install R dependencies (lavaan, R6, jmvcore)
         shell: Rscript {0}
         run: |
-          install.packages(c("lavaan", "R6"), repos = "https://packagemanager.posit.co/cran/__linux__/noble/latest")
+          install.packages(c("lavaan", "R6", "jmvcore"), repos = c("https://packagemanager.posit.co/cran/__linux__/noble/latest", "https://cloud.r-project.org"))
 
       - name: Validate jamovi YAML syntax
         run: |
@@ -162,6 +162,9 @@ jobs:
             cat("[OK] Parsed:", f, "\n")
           }
           parse("build_module.R")
+          rc <- system2("R", c("CMD", "INSTALL", "--no-multiarch", "."))
+          stopifnot(rc == 0L)
+          cat("[OK] Installed AmosSEM package with real jmvcore.\n")
           source("tests/test_amossem.R")
 
       - name: Upload rendered AMOS path diagrams
