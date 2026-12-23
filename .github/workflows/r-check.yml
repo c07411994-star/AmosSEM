@@ -24,6 +24,15 @@ jobs:
         run: |
           install.packages(c("lavaan", "R6"), repos = "https://packagemanager.posit.co/cran/__linux__/noble/latest")
 
+      - name: Validate jamovi YAML syntax
+        run: |
+          ruby -ryaml -e '
+            %w[jamovi/0000.yaml jamovi/amossem.a.yaml jamovi/amossem.u.yaml jamovi/amossem.r.yaml].each do |f|
+              YAML.safe_load(File.read(f), aliases: true)
+              puts "[OK] Valid YAML: #{f}"
+            end
+          '
+
       - name: Run static YAML / R / JS consistency check
         shell: python3 {0}
         run: |

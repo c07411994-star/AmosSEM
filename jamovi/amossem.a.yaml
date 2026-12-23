@@ -33,7 +33,7 @@ options:
             - numeric
 
   - name: obsVars
-    title: Observed SEM Variables (Optional: Observed X / Y / Moderator W)
+    title: "Observed SEM Variables (Optional: Observed X / Y / Moderator W)"
     type: Variables
     suggested:
       - continuous
@@ -108,7 +108,6 @@ options:
   - name: covPairs
     title: Covariances / Error Correlations (Drag Pairs)
     type: Pairs
-    default: []
 
   - name: paths
     title: Advanced Labeled Structural Paths (Optional)

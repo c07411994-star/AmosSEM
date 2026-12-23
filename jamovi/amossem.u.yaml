@@ -35,6 +35,7 @@ children:
                   name: blockName
                   valueKey:
                     - label
+                  format: string
                   borderless: true
                   stretchFactor: 1
                   margin: normal
@@ -52,7 +53,7 @@ children:
                     listItemAdded: './amossem.events::onFactorChanged'
                     listItemRemoved: './amossem.events::onFactorChanged'
       - type: TargetLayoutBox
-        label: Observed SEM Variables (Optional: Observed X / Y / Moderator W)
+        label: "Observed SEM Variables (Optional: Observed X / Y / Moderator W)"
         children:
           - type: VariablesListBox
             name: obsVars
@@ -277,7 +278,6 @@ children:
                   label: Name
                   format: string
                   width: small
-                  ghostText: e.g. ab
                 - type: TextBox
                   name: defExpr
                   valueKey:
@@ -285,7 +285,6 @@ children:
                   label: Formula
                   format: string
                   width: large
-                  ghostText: e.g. a * b
 
   - type: CollapseBox
     label: Multi-Group & Measurement Invariance
@@ -432,7 +431,6 @@ children:
                   label: From
                   format: string
                   width: small
-                  ghostText: e.g. F1
                 - type: TextBox
                   name: pathTo
                   valueKey:
@@ -440,7 +438,6 @@ children:
                   label: To
                   format: string
                   width: small
-                  ghostText: e.g. F2
                 - type: TextBox
                   name: pathLabel
                   valueKey:
@@ -448,7 +445,6 @@ children:
                   label: Label
                   format: string
                   width: small
-                  ghostText: opt. (a)
       - type: TargetLayoutBox
         label: Advanced Manual Covariances (Optional)
         children:
@@ -469,16 +465,14 @@ children:
                     - var1
                   label: Variable 1
                   format: string
-                  width: medium
-                  ghostText: e.g. y1
+                  width: normal
                 - type: TextBox
                   name: covVar2
                   valueKey:
                     - var2
                   label: Variable 2
                   format: string
-                  width: medium
-                  ghostText: e.g. y5
+                  width: normal
       - type: TextBox
         name: customSyntax
         label: Extra lavaan Lines (Optional)

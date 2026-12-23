@@ -40,23 +40,12 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Install jamovi-compiler (2.7 line)
-        if: matrix.line == '2.7'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL --max-time 300 -H "Authorization: Bearer $GH_TOKEN" \
-            -o jamovi-compiler.tgz \
-            https://api.github.com/repos/jamovi/jamovi-compiler/tarball/master
-          npm install -g ./jamovi-compiler.tgz
-
       - name: Install jamovi (macOS arm64)
         if: runner.os == 'macOS'
         shell: bash
         run: |
           line="${{ matrix.line }}"
-          case "$line" in 2.7) ver="2.7.34.0" ;; *) ver="28.2.0.0" ;; esac
+          case "$line" in 2.7) ver="2.7.34.0" ;; *) ver="28.22.0.0" ;; esac
           api="$(curl -fsSL --max-time 30 https://formulae.brew.sh/api/cask/jamovi.json | python3 -c 'import json,sys; print(json.load(sys.stdin).get("version",""))' 2>/dev/null || true)"
           case "$api" in "$line".*) ver="$api" ;; esac
           get() {
@@ -71,18 +60,23 @@ jobs:
           }
           if ! get "$ver" 5; then
             ok=0
-            for p in $(seq 45 -1 0); do
+            if [ "$line" = "28" ]; then
+              scan_end=4
+            else
+              scan_end=0
+            fi
+            for p in $(seq 45 -1 "$scan_end"); do
               case "$line" in *.*) cand="$line.$p.0" ;; *) cand="$line.$p.0.0" ;; esac
               if get "$cand" 1; then ver="$cand"; ok=1; break; fi
             done
-            [ "$ok" = 1 ] || { echo "ERROR: no hosted jamovi macOS arm64 installer found on archives.jamovi.org"; exit 1; }
+            [ "$ok" = 1 ] || { echo "::error::No hosted jamovi macOS arm64 installer found on archives.jamovi.org for line $line"; exit 1; }
           fi
           echo "Using jamovi $ver ($(stat -f %z jamovi.dmg) bytes, arm64)"
           mnt="$(hdiutil attach -nobrowse -readonly jamovi.dmg | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)"
           rm -rf /Applications/jamovi.app
           cp -R "$mnt/jamovi.app" /Applications/jamovi.app
           hdiutil detach "$mnt" -quiet || true
-          test -d /Applications/jamovi.app || { echo "ERROR: jamovi.app missing after install"; exit 1; }
+          test -d /Applications/jamovi.app || { echo "::error::jamovi.app missing after install"; exit 1; }
           echo "JAMOVI_HOME=/Applications/jamovi.app" >> "$GITHUB_ENV"
           echo "=== jamovi bundled R ==="
           "/Applications/jamovi.app/Contents/Frameworks/R.framework/Versions/Current/Resources/bin/R" --version | head -1
@@ -105,19 +99,20 @@ jobs:
             return $false
           }
           $line = "${{ matrix.line }}"
-          $ver = if ($line -eq "2.7") { "2.7.34.0" } else { "28.2.0.0" }
+          $ver = if ($line -eq "2.7") { "2.7.34.0" } else { "28.22.0.0" }
           try {
             $api = (Invoke-RestMethod -UseBasicParsing "https://formulae.brew.sh/api/cask/jamovi.json").version
             if ($api -like "$line.*") { $ver = $api }
           } catch {}
           $ok = Get-Jamovi $ver 5
           if (-not $ok) {
-            foreach ($p in 45..0) {
+            $scanEnd = if ($line -eq "28") { 4 } else { 0 }
+            foreach ($p in 45..$scanEnd) {
               $cand = if ($line -match '\.') { "$line.$p.0" } else { "$line.$p.0.0" }
               if (Get-Jamovi $cand 1) { $ver = $cand; $ok = $true; break }
             }
           }
-          if (-not $ok) { Write-Error "No hosted jamovi Windows installer found on archives.jamovi.org"; exit 1 }
+          if (-not $ok) { Write-Host "::error::No hosted jamovi Windows installer found on archives.jamovi.org for line $line"; exit 1 }
           Write-Host "Using jamovi $ver ($((Get-Item jamovi-setup.exe).Length) bytes)"
           Start-Process -Wait -FilePath ".\jamovi-setup.exe" -ArgumentList '/S','/D=C:\jamovi'
           $jhome = $null
@@ -125,7 +120,7 @@ jobs:
             if ($r -and (Test-Path (Join-Path $r "Frameworks\R\bin\x64\R.exe"))) { $jhome = $r; break }
           }
           if (-not $jhome) {
-            Write-Error "jamovi R.exe not found after install"
+            Write-Host "::error::jamovi R.exe not found after install"
             exit 1
           }
           Write-Host "jamovi home: $jhome"
@@ -135,44 +130,47 @@ jobs:
       - name: Build .jmo package
         shell: bash
         run: |
-          rm -rf build dist && mkdir -p dist
+          set -o pipefail
+          rm -rf build dist jmc_build.log && mkdir -p dist
           echo "JAMOVI_HOME=$JAMOVI_HOME"
-          if [ "${{ matrix.line }}" = "2.7" ]; then
-            echo "node: $(node --version) | jmc: $(which jmc)"
-            jmc --build . --home "$JAMOVI_HOME" 2>&1
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            RSCRIPT="$JAMOVI_HOME/Frameworks/R/bin/x64/Rscript.exe"
+            BASE_LIB="$JAMOVI_HOME/Resources/modules/base/R"
+            TMP_DIR="$(cygpath -m "$RUNNER_TEMP")"
+            LIB_SEP=";"
           else
-            if [ "$RUNNER_OS" = "Windows" ]; then
-              RSCRIPT="$JAMOVI_HOME/Frameworks/R/bin/x64/Rscript.exe"
-              BASE_LIB="$JAMOVI_HOME/Resources/modules/base/R"
-              TMP_DIR="$(cygpath -m "$RUNNER_TEMP")"
-              LIB_SEP=";"
-            else
-              R_RES="$JAMOVI_HOME/Contents/Frameworks/R.framework/Versions/Current/Resources"
-              RSCRIPT="$R_RES/bin/Rscript"
-              BASE_LIB="$JAMOVI_HOME/Contents/Resources/modules/base/R"
-              TMP_DIR="$RUNNER_TEMP"
-              LIB_SEP=":"
-              export RHOME="$R_RES"
-            fi
-            export JMV_RLIB="$TMP_DIR/jmvtools-lib"
-            mkdir -p "$JMV_RLIB"
-            export R_LIBS="$JMV_RLIB$LIB_SEP$BASE_LIB"
-            for pkg in node jmvtools; do
-              "$RSCRIPT" -e "options(timeout = 600); install.packages('$pkg', repos = 'https://repo.jamovi.org', lib = Sys.getenv('JMV_RLIB'), type = 'source', dependencies = FALSE)"
-            done
-            JMC="$JMV_RLIB/jmvtools/node_modules/jamovi-compiler/index.js"
-            test -f "$JMC" || { echo "ERROR: jmvtools did not install its compiler at $JMC"; exit 1; }
-            if [ "$RUNNER_OS" = "Windows" ]; then
-              NODE_BIN="$JMV_RLIB/node/node.exe"
-            else
-              NODE_BIN="$JMV_RLIB/node/node-darwin/bin/node"
-            fi
-            if ! "$NODE_BIN" --version >/dev/null 2>&1; then
-              echo "Bundled node binary not runnable; falling back to runner node"
-              NODE_BIN="node"
-            fi
-            echo "jmvtools compiler: $JMC | node: $NODE_BIN $("$NODE_BIN" --version)"
-            "$NODE_BIN" "$JMC" --build . --home "$JAMOVI_HOME" 2>&1
+            R_RES="$JAMOVI_HOME/Contents/Frameworks/R.framework/Versions/Current/Resources"
+            RSCRIPT="$R_RES/bin/Rscript"
+            BASE_LIB="$JAMOVI_HOME/Contents/Resources/modules/base/R"
+            TMP_DIR="$RUNNER_TEMP"
+            LIB_SEP=":"
+            export RHOME="$R_RES"
+          fi
+          export JMV_RLIB="$TMP_DIR/jmvtools-lib"
+          mkdir -p "$JMV_RLIB"
+          export R_LIBS="$JMV_RLIB$LIB_SEP$BASE_LIB"
+          for pkg in node jmvtools; do
+            "$RSCRIPT" -e "options(timeout = 600); install.packages('$pkg', repos = 'https://repo.jamovi.org', lib = Sys.getenv('JMV_RLIB'), type = 'source', dependencies = FALSE)" 2>&1 | tee -a jmc_build.log
+          done
+          JMC="$JMV_RLIB/jmvtools/node_modules/jamovi-compiler/index.js"
+          if [ ! -f "$JMC" ]; then
+            echo "::error::jmvtools did not install its compiler at $JMC"
+            exit 1
+          fi
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            NODE_BIN="$JMV_RLIB/node/node.exe"
+          else
+            NODE_BIN="$JMV_RLIB/node/node-darwin/bin/node"
+          fi
+          if ! "$NODE_BIN" --version >/dev/null 2>&1; then
+            echo "Bundled node binary not runnable; falling back to runner node"
+            NODE_BIN="node"
+          fi
+          echo "jmvtools compiler: $JMC | node: $NODE_BIN $("$NODE_BIN" --version)"
+          if ! "$NODE_BIN" "$JMC" --build . --home "$JAMOVI_HOME" 2>&1 | tee jmc_build.log; then
+            echo "::error::jamovi-compiler failed; last 25 lines follow:"
+            tail -n 25 jmc_build.log | sed 's/^/::error::/'
+            exit 1
           fi
 
       - name: Verify and rename .jmo artifact
@@ -180,12 +178,12 @@ jobs:
         run: |
           JMO="$(find . -maxdepth 2 -name '*.jmo' -type f | head -1)"
           if [ -z "$JMO" ]; then
-            echo "ERROR: no .jmo produced"
+            echo "::error::no .jmo produced"
             exit 1
           fi
           echo "Inspecting: $JMO"
           unzip -p "$JMO" "AmosSEM/jamovi.yaml" || true
-          unzip -l "$JMO" | grep -q "AmosSEM/R/AmosSEM" || { echo "ERROR: AmosSEM/R/AmosSEM missing from .jmo"; exit 1; }
+          unzip -l "$JMO" | grep -q "AmosSEM/R/AmosSEM" || { echo "::error::AmosSEM/R/AmosSEM missing from .jmo"; exit 1; }
           OUT="dist/AmosSEM-${{ matrix.platform }}-jamovi${{ matrix.line }}.jmo"
           cp "$JMO" "$OUT"
           ls -lh dist/
