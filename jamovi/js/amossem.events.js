@@ -72,6 +72,27 @@ const events = {
                 ui.moderations.el.scrollTop = ui.moderations.el.scrollHeight;
             }
         }, 20);
+    },
+
+    onModChanged: function(ui) {
+        if (!ui || !ui.moderations) return;
+        let rows = this.cloneArray(ui.moderations.value(), []);
+        let changed = false;
+        const keys = ['predictor', 'outcome', 'moderator'];
+        for (let i = 0; i < rows.length; i++) {
+            let row = rows[i];
+            if (!row || typeof row !== 'object') continue;
+            for (let k = 0; k < keys.length; k++) {
+                let key = keys[k];
+                if (Array.isArray(row[key]) && row[key].length > 1) {
+                    row[key] = [row[key][row[key].length - 1]];
+                    changed = true;
+                }
+            }
+        }
+        if (changed) {
+            ui.moderations.setValue(rows);
+        }
     }
 };
 

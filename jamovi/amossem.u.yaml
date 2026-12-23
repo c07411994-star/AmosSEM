@@ -153,56 +153,48 @@ children:
                     name: moderations
                     height: large
                     addButton: Add Moderation (X → Y by W)
+                    showColumnHeaders: true
                     selectable: true
                     events:
                       listItemAdded: './amossem.events::onModAdded'
-                    templateName: linreg-block-template
-                    template:
-                      type: LayoutBox
-                      margin: normal
-                      children:
-                        - type: TargetLayoutBox
-                          label: Predictor (X)
-                          children:
-                            - type: ListBox
-                              name: modX
-                              valueKey:
-                                - predictor
-                              maxItemCount: 1
-                              isTarget: true
-                              itemDropBehaviour: overwrite
-                              height: smallest
-                              ghostText: drag X
-                              template:
-                                type: TermLabel
-                        - type: TargetLayoutBox
-                          label: Outcome (Y)
-                          children:
-                            - type: ListBox
-                              name: modY
-                              valueKey:
-                                - outcome
-                              maxItemCount: 1
-                              isTarget: true
-                              itemDropBehaviour: overwrite
-                              height: smallest
-                              ghostText: drag Y
-                              template:
-                                type: TermLabel
-                        - type: TargetLayoutBox
-                          label: Moderated by (W)
-                          children:
-                            - type: ListBox
-                              name: modW
-                              valueKey:
-                                - moderator
-                              maxItemCount: 1
-                              isTarget: true
-                              itemDropBehaviour: overwrite
-                              height: smallest
-                              ghostText: drag W
-                              template:
-                                type: TermLabel
+                      change: './amossem.events::onModChanged'
+                    columns:
+                      - name: predictor
+                        label: Predictor (X)
+                        stretchFactor: 1
+                        template:
+                          type: ListBox
+                          name: modX
+                          isTarget: true
+                          valueFilter: unique
+                          height: smallest
+                          ghostText: drag X
+                          template:
+                            type: TermLabel
+                      - name: outcome
+                        label: Outcome (Y)
+                        stretchFactor: 1
+                        template:
+                          type: ListBox
+                          name: modY
+                          isTarget: true
+                          valueFilter: unique
+                          height: smallest
+                          ghostText: drag Y
+                          template:
+                            type: TermLabel
+                      - name: moderator
+                        label: Moderated by (W)
+                        stretchFactor: 1
+                        template:
+                          type: ListBox
+                          name: modW
+                          isTarget: true
+                          valueFilter: unique
+                          height: smallest
+                          ghostText: drag W
+                          template:
+                            type: TermLabel
       - type: ComboBox
         name: modMethod
       - type: CheckBox
