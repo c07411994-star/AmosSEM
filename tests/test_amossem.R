@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM v1.3.1: Comprehensive Verification Test Suite (run with R + lavaan)
+# AmosSEM v1.3.2: Comprehensive Verification Test Suite (run with R + lavaan)
 # Tests:
 #   1. Model syntax builder + automatic mediation + 2nd-order CFA syntax
 #   2. Full SEM + Mediation + Standardized CIs + Zhao et al. (2010) classification
@@ -13,7 +13,7 @@
 #   7. One-Step Moderation: Latent×Latent DMC, Latent×Binary, 1st-stage ModMed IMM
 #   8. 4-Latent-Factor CFA/SEM (Support, Engagement, Performance, Autonomy)
 #   9. One-Click Control Variables (all_endo, outcomes_only, +moderation, Unicode, pure CFA)
-#  10. Real jmvcore End-to-End Integration (empty launch, pause, full SEM+ctrl+mod, MG, CFA)
+#  10. Real jmvcore End-to-End Integration (10a-10f incl. pure observed path model)
 # ==============================================================================
 
 source("R/model_builder.R")
@@ -733,7 +733,34 @@ if (has_jmv && has_pkg) {
     stopifnot(grepl("no structural paths exist yet", res_cfa$modelInfo$content))
     cat("  [10e] OK\n")
 
-    cat("[PASS] Test 10 passed.\n\n=== ALL 10 AmosSEM v1.3.1 TESTS PASSED SUCCESSFULLY! ===\n")
+    # 10f. Pure Observed Path Model (0 latent factors) + Controls + Moderation + Mediation
+    res_obs <- AmosSEM::amossem(
+        data = demo_df,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("s1", "e1", "p1", "w1"),
+        structuralModels = list(list(), list(list("s1")), list(list("s1"), list("e1")), list()),
+        controlVars = c("Age", "Edu"),
+        moderations = list(list(predictor = list("s1"), outcome = list("p1"), moderator = list("w1"))),
+        autoIndirect = TRUE,
+        showDiagram = TRUE,
+        showModPlot = TRUE
+    )
+    stopifnot(res_obs$fitTable$rowCount == 1L)
+    reg_df_10f <- res_obs$regressionsTable$asDF
+    stopifnot(all(c("Focal", "Moderation", "Control") %in% reg_df_10f$role))
+    stopifnot(res_obs$indirectTable$rowCount > 0L)
+    stopifnot(res_obs$simpleSlopesTable$rowCount >= 3L)
+    stopifnot(!isTRUE(res_obs$loadingsTable$visible))
+    stopifnot(!isTRUE(res_obs$reliabilityTable$visible))
+    stopifnot(!is.null(res_obs$diagram$state))
+    png_10f <- file.path(out_dir, "diagram_observed_path.png")
+    grDevices::png(png_10f, width = 1000, height = 680, res = 130)
+    amos_render_diagram(res_obs$diagram$state)
+    grDevices::dev.off()
+    stopifnot(file.exists(png_10f) && file.info(png_10f)$size > 1000)
+    cat("  [10f] OK\n")
+
+    cat("[PASS] Test 10 passed.\n\n=== ALL 10 AmosSEM v1.3.2 TESTS PASSED SUCCESSFULLY! ===\n")
 } else {
     cat("[SKIP] Test 10 skipped (jmvcore or installed AmosSEM package not available locally).\n")
 }

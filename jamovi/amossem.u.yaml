@@ -12,17 +12,18 @@ children:
     suggested:
       - continuous
       - ordinal
+      - nominal
     permitted:
       - numeric
       - factor
     children:
       - type: TargetLayoutBox
-        label: Latent Variables (Measurement Model)
+        label: "Latent Variables (Optional — for CFA / Latent SEM)"
         children:
           - type: ListBox
             name: factors
-            height: largest
-            addButton: Add Latent Factor
+            height: large
+            addButton: "+ Add Latent Factor"
             events:
               listItemAdded: './amossem.events::onFactorAdded'
               listItemRemoved: './amossem.events::onFactorChanged'
@@ -53,23 +54,25 @@ children:
                     listItemAdded: './amossem.events::onFactorChanged'
                     listItemRemoved: './amossem.events::onFactorChanged'
       - type: TargetLayoutBox
-        label: "Observed SEM Variables (Optional: Observed X / Y / Moderator W)"
+        label: "Observed Variables (Path Analysis / Observed X, Y, W)"
         children:
           - type: VariablesListBox
             name: obsVars
-            height: small
+            height: normal
             isTarget: true
             events:
               change: './amossem.events::onObsVarsChanged'
+              listItemAdded: './amossem.events::onObsVarsChanged'
+              listItemRemoved: './amossem.events::onObsVarsChanged'
       - type: TargetLayoutBox
-        label: Control Variables (Covariates — Auto-Applied to Paths)
+        label: "Control Variables (Covariates — Auto-Applied)"
         children:
           - type: VariablesListBox
             name: controlVars
             height: small
             isTarget: true
       - type: TargetLayoutBox
-        label: Grouping Variable (Multi-Group)
+        label: "Grouping Variable (Multi-Group)"
         children:
           - type: VariablesListBox
             name: groupVar
@@ -87,7 +90,7 @@ children:
         name: doNotRun
 
   - type: CollapseBox
-    label: Structural Paths (Regressions →)
+    label: "1. Structural Paths (Regressions →)"
     collapsed: false
     stretchFactor: 1
     children:
@@ -106,11 +109,11 @@ children:
               change: './amossem.events::onChange_pathSupplier'
             children:
               - type: TargetLayoutBox
-                label: Outcome ← Predictors (Leave empty if Exogenous)
+                label: "Outcome ← Predictors (Leave empty if Exogenous)"
                 children:
                   - type: ListBox
                     name: structuralModels
-                    height: largest
+                    height: large
                     selectable: true
                     templateName: linreg-block-template
                     template:
@@ -118,32 +121,34 @@ children:
                       margin: normal
                       targetArea: true
                       children:
-                        - type: TargetLayoutBox
+                        - type: Label
                           label: Outcome
                           name: blockName
                           stretchFactor: 1
                           margin: normal
-                          children:
-                            - type: ListBox
-                              name: blockList
-                              isTarget: true
-                              valueFilter: unique
-                              height: auto
-                              ghostText: drag predictors here
-                              events:
-                                change: './amossem.events::onChange_structuralModels'
-                              template:
-                                type: TermLabel
-      - type: ComboBox
-        name: controlTarget
-        enable: (controlVars)
-      - type: CheckBox
-        name: controlCovaryExog
-        enable: (controlVars)
+                        - type: ListBox
+                          name: blockList
+                          isTarget: true
+                          valueFilter: unique
+                          height: auto
+                          ghostText: drag predictors here
+                          events:
+                            change: './amossem.events::onChange_structuralModels'
+                          template:
+                            type: TermLabel
+          - type: Label
+            label: Control Variable Options
+            children:
+              - type: ComboBox
+                name: controlTarget
+                enable: (controlVars)
+              - type: CheckBox
+                name: controlCovaryExog
+                enable: (controlVars)
 
   - type: CollapseBox
-    label: Moderation (Path X → Y Moderated by W)
-    collapsed: false
+    label: "2. Moderation (Path X → Y by W)"
+    collapsed: true
     stretchFactor: 1
     children:
       - type: LayoutBox
@@ -160,12 +165,12 @@ children:
               update: './amossem.events::onUpdate_modSupplier'
             children:
               - type: TargetLayoutBox
-                label: One-Step Moderation (Drag X, Y, W — Auto-adds X, W & X×W → Y)
+                label: "One-Step Moderation (Drag X, Y, W — Auto-adds X, W & X×W → Y)"
                 children:
                   - type: ListBox
                     name: moderations
-                    height: large
-                    addButton: Add Moderation (X → Y by W)
+                    height: normal
+                    addButton: "+ Add Moderation (X → Y by W)"
                     showColumnHeaders: true
                     selectable: true
                     events:
@@ -208,24 +213,43 @@ children:
                           ghostText: drag W
                           template:
                             type: TermLabel
-      - type: ComboBox
-        name: modMethod
-      - type: CheckBox
-        name: modCentering
-      - type: CheckBox
-        name: showSimpleSlopes
-      - type: CheckBox
-        name: showModPlot
-      - type: LayoutBox
-        margin: large
-        children:
-          - type: TextBox
-            name: modPlotIndex
-            format: number
-            enable: (showModPlot)
+          - type: LayoutBox
+            stretchFactor: 1
+            children:
+              - type: LayoutBox
+                cell:
+                  column: 0
+                  row: 0
+                stretchFactor: 1
+                children:
+                  - type: Label
+                    label: Estimation
+                    children:
+                      - type: ComboBox
+                        name: modMethod
+                      - type: CheckBox
+                        name: modCentering
+              - type: LayoutBox
+                cell:
+                  column: 1
+                  row: 0
+                stretchFactor: 1
+                children:
+                  - type: Label
+                    label: Outputs
+                    children:
+                      - type: CheckBox
+                        name: showSimpleSlopes
+                      - type: CheckBox
+                        name: showModPlot
+                        children:
+                          - type: TextBox
+                            name: modPlotIndex
+                            format: number
+                            enable: (showModPlot)
 
   - type: CollapseBox
-    label: Covariances & Error Correlations (↔)
+    label: "3. Covariances & Error Correlations (↔)"
     collapsed: true
     stretchFactor: 1
     children:
@@ -243,6 +267,7 @@ children:
             children:
               - type: VariablesListBox
                 name: covPairs
+                height: normal
                 fullRowSelect: true
                 isTarget: true
                 columns:
@@ -256,233 +281,304 @@ children:
                       type: VariableLabel
 
   - type: CollapseBox
-    label: Mediation & Indirect Effects
+    label: "4. Mediation & Indirect Effects"
     collapsed: true
     stretchFactor: 1
     children:
-      - type: CheckBox
-        name: autoIndirect
-      - type: TargetLayoutBox
-        label: Custom Defined Parameters (:=)
-        children:
-          - type: ListBox
-            name: definedParams
-            height: large
-            addButton: Add Defined Parameter
-            selectable: true
-            templateName: linreg-block-template
-            template:
-              type: LayoutBox
-              margin: normal
-              style: inline
-              children:
-                - type: TextBox
-                  name: defName
-                  valueKey:
-                    - name
-                  label: Name
-                  format: string
-                  width: small
-                - type: TextBox
-                  name: defExpr
-                  valueKey:
-                    - expr
-                  label: Formula
-                  format: string
-                  width: large
-
-  - type: CollapseBox
-    label: Multi-Group & Measurement Invariance
-    collapsed: true
-    stretchFactor: 1
-    children:
-      - type: ComboBox
-        name: groupEqual
-      - type: CheckBox
-        name: runInvariance
-
-  - type: CollapseBox
-    label: Estimation & Bootstrap
-    collapsed: true
-    stretchFactor: 1
-    children:
-      - type: ComboBox
-        name: estimator
-      - type: CheckBox
-        name: treatOrdered
-      - type: ComboBox
-        name: missing
-      - type: ComboBox
-        name: seType
       - type: LayoutBox
         margin: large
+        stretchFactor: 1
         children:
-          - type: TextBox
-            name: bootSamples
-            format: number
-            enable: (seType:bootstrap)
-          - type: ComboBox
-            name: bootCiType
-            enable: (seType:bootstrap)
-          - type: TextBox
-            name: bootSeed
-            format: number
-            enable: (seType:bootstrap)
-      - type: TextBox
-        name: ciLevel
-        format: number
-      - type: CheckBox
-        name: stdLv
+          - type: CheckBox
+            name: autoIndirect
+          - type: TargetLayoutBox
+            label: "Custom Defined Parameters (:=)"
+            children:
+              - type: ListBox
+                name: definedParams
+                height: normal
+                addButton: "+ Add Defined Parameter"
+                selectable: true
+                templateName: linreg-block-template
+                template:
+                  type: LayoutBox
+                  margin: normal
+                  style: inline
+                  children:
+                    - type: TextBox
+                      name: defName
+                      valueKey:
+                        - name
+                      label: Name
+                      format: string
+                      width: small
+                    - type: TextBox
+                      name: defExpr
+                      valueKey:
+                        - expr
+                      label: Formula
+                      format: string
+                      width: large
 
   - type: CollapseBox
-    label: Output, Psychometrics & Diagnostics
+    label: "5. Multi-Group & Measurement Invariance"
     collapsed: true
     stretchFactor: 1
     children:
-      - type: CheckBox
-        name: showFit
-      - type: CheckBox
-        name: showEstimates
-      - type: CheckBox
-        name: showR2
-      - type: CheckBox
-        name: showReliability
-      - type: CheckBox
-        name: showApa
-      - type: CheckBox
-        name: showNormality
-      - type: CheckBox
-        name: showOutliers
-      - type: CheckBox
-        name: showResiduals
       - type: LayoutBox
         margin: large
+        stretchFactor: 1
         children:
-          - type: TextBox
-            name: residThreshold
-            format: number
-            enable: (showResiduals)
-      - type: CheckBox
-        name: showModIndices
-      - type: LayoutBox
-        margin: large
-        children:
-          - type: TextBox
-            name: miThreshold
-            format: number
-            enable: (showModIndices)
-      - type: CheckBox
-        name: showSyntax
+          - type: ComboBox
+            name: groupEqual
+          - type: CheckBox
+            name: runInvariance
 
   - type: CollapseBox
-    label: AMOS Path Diagram
-    collapsed: false
-    stretchFactor: 1
-    children:
-      - type: CheckBox
-        name: showDiagram
-      - type: LayoutBox
-        margin: large
-        children:
-          - type: ComboBox
-            name: diagramEstimates
-            enable: (showDiagram)
-          - type: ComboBox
-            name: diagramLayout
-            enable: (showDiagram)
-          - type: ComboBox
-            name: diagramTheme
-            enable: (showDiagram)
-          - type: CheckBox
-            name: diagramShowErrors
-            enable: (showDiagram)
-          - type: CheckBox
-            name: diagramShowR2
-            enable: (showDiagram)
-          - type: CheckBox
-            name: diagramShowSig
-            enable: (showDiagram)
-          - type: CheckBox
-            name: diagramDashNonSig
-            enable: (showDiagram)
-          - type: CheckBox
-            name: diagramShowControls
-            enable: (showDiagram)
-          - type: TextBox
-            name: diagramGroup
-            format: number
-            enable: (showDiagram)
-
-  - type: CollapseBox
-    label: Advanced / Custom Syntax & Labeled Paths
+    label: "6. Estimation & Bootstrap"
     collapsed: true
     stretchFactor: 1
     children:
-      - type: TargetLayoutBox
-        label: Advanced Labeled Structural Paths (Optional)
+      - type: LayoutBox
+        margin: large
+        stretchFactor: 1
         children:
-          - type: ListBox
-            name: paths
-            height: large
-            addButton: Add Labeled Path
-            selectable: true
-            templateName: linreg-block-template
-            template:
-              type: LayoutBox
-              margin: normal
-              style: inline
-              children:
-                - type: TextBox
-                  name: pathFrom
-                  valueKey:
-                    - from
-                  label: From
-                  format: string
-                  width: small
-                - type: TextBox
-                  name: pathTo
-                  valueKey:
-                    - to
-                  label: To
-                  format: string
-                  width: small
-                - type: TextBox
-                  name: pathLabel
-                  valueKey:
-                    - label
-                  label: Label
-                  format: string
-                  width: small
-      - type: TargetLayoutBox
-        label: Advanced Manual Covariances (Optional)
+          - type: LayoutBox
+            cell:
+              column: 0
+              row: 0
+            stretchFactor: 1
+            children:
+              - type: Label
+                label: Estimator & Missing
+                children:
+                  - type: ComboBox
+                    name: estimator
+                  - type: CheckBox
+                    name: treatOrdered
+                  - type: ComboBox
+                    name: missing
+                  - type: CheckBox
+                    name: stdLv
+          - type: LayoutBox
+            cell:
+              column: 1
+              row: 0
+            stretchFactor: 1
+            children:
+              - type: Label
+                label: Standard Errors & CI
+                children:
+                  - type: ComboBox
+                    name: seType
+                  - type: TextBox
+                    name: ciLevel
+                    format: number
+                  - type: TextBox
+                    name: bootSamples
+                    format: number
+                    enable: (seType:bootstrap)
+                  - type: ComboBox
+                    name: bootCiType
+                    enable: (seType:bootstrap)
+                  - type: TextBox
+                    name: bootSeed
+                    format: number
+                    enable: (seType:bootstrap)
+
+  - type: CollapseBox
+    label: "7. Output, Psychometrics & Diagnostics"
+    collapsed: true
+    stretchFactor: 1
+    children:
+      - type: LayoutBox
+        margin: large
+        stretchFactor: 1
         children:
-          - type: ListBox
-            name: covariances
-            height: large
-            addButton: Add Manual Covariance
-            selectable: true
-            templateName: linreg-block-template
-            template:
-              type: LayoutBox
-              margin: normal
-              style: inline
-              children:
-                - type: TextBox
-                  name: covVar1
-                  valueKey:
-                    - var1
-                  label: Variable 1
-                  format: string
-                  width: normal
-                - type: TextBox
-                  name: covVar2
-                  valueKey:
-                    - var2
-                  label: Variable 2
-                  format: string
-                  width: normal
-      - type: TextBox
-        name: customSyntax
-        label: Extra lavaan Lines (Optional)
-        format: string
-        width: largest
+          - type: LayoutBox
+            cell:
+              column: 0
+              row: 0
+            stretchFactor: 1
+            children:
+              - type: Label
+                label: Model & Psychometrics
+                children:
+                  - type: CheckBox
+                    name: showFit
+                  - type: CheckBox
+                    name: showEstimates
+                  - type: CheckBox
+                    name: showR2
+                  - type: CheckBox
+                    name: showReliability
+                  - type: CheckBox
+                    name: showApa
+                  - type: CheckBox
+                    name: showSyntax
+          - type: LayoutBox
+            cell:
+              column: 1
+              row: 0
+            stretchFactor: 1
+            children:
+              - type: Label
+                label: AMOS Diagnostics
+                children:
+                  - type: CheckBox
+                    name: showNormality
+                  - type: CheckBox
+                    name: showOutliers
+                  - type: CheckBox
+                    name: showResiduals
+                    children:
+                      - type: TextBox
+                        name: residThreshold
+                        format: number
+                        enable: (showResiduals)
+                  - type: CheckBox
+                    name: showModIndices
+                    children:
+                      - type: TextBox
+                        name: miThreshold
+                        format: number
+                        enable: (showModIndices)
+
+  - type: CollapseBox
+    label: "8. AMOS Path Diagram"
+    collapsed: true
+    stretchFactor: 1
+    children:
+      - type: LayoutBox
+        margin: large
+        stretchFactor: 1
+        children:
+          - type: CheckBox
+            name: showDiagram
+          - type: LayoutBox
+            stretchFactor: 1
+            children:
+              - type: LayoutBox
+                cell:
+                  column: 0
+                  row: 0
+                stretchFactor: 1
+                children:
+                  - type: Label
+                    label: Style & Layout
+                    children:
+                      - type: ComboBox
+                        name: diagramEstimates
+                        enable: (showDiagram)
+                      - type: ComboBox
+                        name: diagramLayout
+                        enable: (showDiagram)
+                      - type: ComboBox
+                        name: diagramTheme
+                        enable: (showDiagram)
+                      - type: TextBox
+                        name: diagramGroup
+                        format: number
+                        enable: (showDiagram)
+              - type: LayoutBox
+                cell:
+                  column: 1
+                  row: 0
+                stretchFactor: 1
+                children:
+                  - type: Label
+                    label: Display Elements
+                    children:
+                      - type: CheckBox
+                        name: diagramShowErrors
+                        enable: (showDiagram)
+                      - type: CheckBox
+                        name: diagramShowR2
+                        enable: (showDiagram)
+                      - type: CheckBox
+                        name: diagramShowSig
+                        enable: (showDiagram)
+                      - type: CheckBox
+                        name: diagramDashNonSig
+                        enable: (showDiagram)
+                      - type: CheckBox
+                        name: diagramShowControls
+                        enable: (showDiagram)
+
+  - type: CollapseBox
+    label: "9. Advanced / Custom Syntax & Labeled Paths"
+    collapsed: true
+    stretchFactor: 1
+    children:
+      - type: LayoutBox
+        margin: large
+        stretchFactor: 1
+        children:
+          - type: TargetLayoutBox
+            label: Advanced Labeled Structural Paths (Optional)
+            children:
+              - type: ListBox
+                name: paths
+                height: normal
+                addButton: "+ Add Labeled Path"
+                selectable: true
+                templateName: linreg-block-template
+                template:
+                  type: LayoutBox
+                  margin: normal
+                  style: inline
+                  children:
+                    - type: TextBox
+                      name: pathFrom
+                      valueKey:
+                        - from
+                      label: From
+                      format: string
+                      width: small
+                    - type: TextBox
+                      name: pathTo
+                      valueKey:
+                        - to
+                      label: To
+                      format: string
+                      width: small
+                    - type: TextBox
+                      name: pathLabel
+                      valueKey:
+                        - label
+                      label: Label
+                      format: string
+                      width: small
+          - type: TargetLayoutBox
+            label: Advanced Manual Covariances (Optional)
+            children:
+              - type: ListBox
+                name: covariances
+                height: normal
+                addButton: "+ Add Manual Covariance"
+                selectable: true
+                templateName: linreg-block-template
+                template:
+                  type: LayoutBox
+                  margin: normal
+                  style: inline
+                  children:
+                    - type: TextBox
+                      name: covVar1
+                      valueKey:
+                        - var1
+                      label: Variable 1
+                      format: string
+                      width: normal
+                    - type: TextBox
+                      name: covVar2
+                      valueKey:
+                        - var2
+                      label: Variable 2
+                      format: string
+                      width: normal
+          - type: TextBox
+            name: customSyntax
+            label: Extra lavaan Lines (Optional)
+            format: string
+            width: largest

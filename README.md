@@ -1,11 +1,14 @@
-# AmosSEM v1.3.1 — AMOS-Style Structural Equation Modeling for jamovi
+# AmosSEM v1.3.2 — AMOS-Style Structural Equation Modeling for jamovi
 
 **AmosSEM** 是一套專為 **jamovi** 設計、以 **R (`lavaan`)** 為核心的 **AMOS 風格結構方程模型（SEM / CFA）模組**。借鏡 `pathj` 最順手的「拖拉式路徑建構」，並加入 **一鍵控制變項（Control Variables / Covariates）** 與 **無腦一步驟調節效果分析**，同時以純 R + `lavaan` 實作完整信效度、常態／離群值診斷、5 層恆等性、**AMOS 風格路徑圖** 與 APA 7th 摘要草稿，無需安裝 `semPlot` 或 `semTools`。
 
 ---
 
-## v1.3.1 修復與 v1.3.0 升級：啟動穩定性 + 一鍵控制變項（Control Variables）
+## v1.3.2 最新優化：修復觀察變項同步與精簡 UI/UX 排版
 
+- **v1.3.2 修復與優化**：
+  - 修復將變項放入 **`Observed Variables`** 時未同步出現於 **`1. Structural Paths`**／`Moderation`／`Covariances` 的問題（移除 `setCustomVariables` 同步遞迴，並將 `structuralModels` 標題元件改為標準 `Label` 讓 `Outcome: ... ←` 即時更新）。
+  - 縮小 **`Latent Variables`** 區塊高度（`largest` → `large`，減半但保留 4+ 因子流暢捲動），放大 **`Observed Variables`**（`small` → `normal`），將區塊編號 `1.`–`9.` 並以雙欄整理選項、預設收合次要進階面板，讓畫面更清爽。
 - **v1.3.1 修復**：修正 jamovi 開啟分析時於 `private$.init()` 誤呼叫 `tbl$getColumn("std_ci_lower")` 所致之閃退錯誤（改為先檢查 `names(tbl$columns)` 並於無調節項時預設隱藏調節表格），且 CI 改為安裝真實 `jmvcore` 並執行完整端對端測試。
 
 只要將人口統計或背景變項（如 `Age`、`Edu`、中文類別如 `教育程度`）拖入左側 **`Control Variables (Covariates)`** 欄位，其餘**全部自動完成**：
@@ -19,20 +22,20 @@
 
 ---
 
-## 核心使用者體驗亮點（v1.2.0 – v1.3.1）
+## 核心使用者體驗亮點（v1.2.0 – v1.3.2）
 
 1. **借鏡 `pathj` 的零打字拖拉建模（Zero-Typing Drag & Drop）**
    - 定義好 **Latent Variables**（及選填的 **Observed SEM Variables**）後，右側 **Structural Paths (`Outcome ← Predictors`)**、**Moderation (`X → Y by W`)** 與 **Covariances (`Select Pairs`)** 自動帶出所有因素與變項，直接拖拉或點選 `→` 即可，免手動打字。
 2. **「無腦一步驟」調節效果分析（One-Step Moderation）**
    - 在 3 欄式表格直接拖入 **`Predictor (X)`**、**`Outcome (Y)`**、**`Moderated by (W)`**，自動完成平均數中心化、雙重平均中心化配對乘積指標（Lin et al., 2010；Marsh et al., 2004）或合成交互項、二元類別 0/1 編碼、**Simple Slopes 條件斜率表**、**Hayes (2015) IMM 調節中介指數** 與純 R 交互作用圖。
 3. **修復 4 個以上潛在變項無法往下捲動（macOS）**
-   - 將 `factors` 清單高度加大為 `largest`（437px），並透過 `jamovi/js/amossem.events.js` 覆寫 jamovi macOS `.mac-scroll-fix` 捲動鎖定問題，常駐捲軸並於新增因素時自動捲動對焦。
+   - 將 `factors` 清單高度調整為緊湊且可捲動的 `large`（221px），並透過 `jamovi/js/amossem.events.js` 覆寫 jamovi macOS `.mac-scroll-fix` 捲動鎖定問題，常駐捲軸並於新增因素時自動捲動對焦。
 
 ---
 
-## 對標評測：IBM SPSS AMOS vs `jmv::cfa` vs `pathj` / `SEMLj` vs `AmosSEM v1.3.1`
+## 對標評測：IBM SPSS AMOS vs `jmv::cfa` vs `pathj` / `SEMLj` vs `AmosSEM v1.3.2`
 
-| 功能維度 | IBM SPSS AMOS | jamovi `jmv::cfa` | `pathj` / `SEMLj` | **AmosSEM v1.3.1** |
+| 功能維度 | IBM SPSS AMOS | jamovi `jmv::cfa` | `pathj` / `SEMLj` | **AmosSEM v1.3.2** |
 | :--- | :---: | :---: | :---: | :---: |
 | 一鍵控制變項（Covariates） | 手動拉箭頭 | ❌ | 手動逐條設定 | ✅ **拖入一欄自動套用**（含自動虛擬編碼＋圖表一鍵隱藏） |
 | 路徑建構操作 | 畫布拖拉 | 表單（僅 CFA） | 拖拉 `Supplier` | ✅ **借鏡 `pathj` 零打字拖拉**（含 4+ 因素捲動修復） |

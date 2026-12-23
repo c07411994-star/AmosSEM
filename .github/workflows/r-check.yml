@@ -33,6 +33,11 @@ jobs:
             end
           '
 
+      - name: Run jamovi JS event unit tests
+        run: |
+          node --check jamovi/js/amossem.events.js
+          node tests/test_events.js
+
       - name: Run static YAML / R / JS consistency check
         shell: python3 {0}
         run: |

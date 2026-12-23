@@ -39,7 +39,8 @@ const events = {
     },
 
     onUpdate_pathSupplier: function(ui) {
-        syncAll(ui, this);
+        let st = getModelState(ui, this);
+        refreshSupplier(ui && ui.pathSupplier, st.modelVars, this);
     },
 
     onChange_pathSupplier: function() {
@@ -58,11 +59,13 @@ const events = {
     },
 
     onUpdate_covSupplier: function(ui) {
-        syncAll(ui, this);
+        let st = getModelState(ui, this);
+        refreshSupplier(ui && ui.covSupplier, st.covVars, this);
     },
 
     onUpdate_modSupplier: function(ui) {
-        syncAll(ui, this);
+        let st = getModelState(ui, this);
+        refreshSupplier(ui && ui.modSupplier, st.modVars, this);
     },
 
     onModAdded: function(ui) {
@@ -96,8 +99,12 @@ const events = {
     }
 };
 
+// Re-entrancy guard prevents synchronous customVariablesChanged -> supplier.update cascades
+// from aborting syncAll() before suppliers and structuralModels are updated.
+let _syncDepth = 0;
+
 // Fix jamovi macOS HiddenScrollBarSupport (.mac-scroll-fix { overflow-y: hidden })
-// so users with 4+ latent variables can always scroll smoothly with a visible scrollbar.
+// and polish outcome header labels inside structuralModels for faster visual scanning.
 const injectAmosCss = function() {
     if (typeof document === 'undefined' || !document.head)
         return;
@@ -106,6 +113,7 @@ const injectAmosCss = function() {
     const style = document.createElement('style');
     style.id = 'amossem-ui-fix';
     style.textContent = [
+        '.silky-option-list.multi-item.normal-size,',
         '.silky-option-list.multi-item.largest-size,',
         '.silky-option-list.multi-item.large-size,',
         '.silky-option-list.multi-item.mac-scroll-fix {',
@@ -113,26 +121,52 @@ const injectAmosCss = function() {
         '    overflow-x: hidden !important;',
         '    overscroll-behavior: contain;',
         '}',
+        '.silky-option-list.multi-item.normal-size::-webkit-scrollbar,',
         '.silky-option-list.multi-item.largest-size::-webkit-scrollbar,',
         '.silky-option-list.multi-item.large-size::-webkit-scrollbar {',
         '    width: 8px;',
         '    display: block;',
         '}',
+        '.silky-option-list.multi-item.normal-size::-webkit-scrollbar-track,',
         '.silky-option-list.multi-item.largest-size::-webkit-scrollbar-track,',
         '.silky-option-list.multi-item.large-size::-webkit-scrollbar-track {',
         '    background: #f1f5f9;',
         '}',
+        '.silky-option-list.multi-item.normal-size::-webkit-scrollbar-thumb,',
         '.silky-option-list.multi-item.largest-size::-webkit-scrollbar-thumb,',
         '.silky-option-list.multi-item.large-size::-webkit-scrollbar-thumb {',
         '    background: #94a3b8;',
         '    border-radius: 4px;',
         '}',
+        '.silky-option-list.multi-item.normal-size::-webkit-scrollbar-thumb:hover,',
         '.silky-option-list.multi-item.largest-size::-webkit-scrollbar-thumb:hover,',
         '.silky-option-list.multi-item.large-size::-webkit-scrollbar-thumb:hover {',
         '    background: #64748b;',
+        '}',
+        '.silky-option-list .silky-control-label {',
+        '    color: #1e3a5f;',
+        '    font-weight: 600;',
+        '    font-size: 12px;',
+        '    padding: 2px 0 1px 0;',
         '}'
     ].join('\n');
     document.head.appendChild(style);
+};
+
+const refreshSupplier = function(ctrl, values, context) {
+    if (!ctrl || typeof ctrl.setValue !== 'function' || !context || typeof context.valuesToItems !== 'function')
+        return;
+    ctrl.setValue(context.valuesToItems(values, FormatDef.variable));
+};
+
+const applyOutcomeLabels = function(ui, modelVars) {
+    if (!ui || !ui.structuralModels || typeof ui.structuralModels.applyToItems !== 'function')
+        return;
+    ui.structuralModels.applyToItems(0, (item, index) => {
+        if (item && item.controls && item.controls[0] && index < modelVars.length) {
+            item.controls[0].setPropertyValue('label', 'Outcome: ' + modelVars[index] + ' ←');
+        }
+    });
 };
 
 const updateFactorLabels = function(ui) {
@@ -216,67 +250,81 @@ const filterTermList = function(rawList, validSet, excludeName) {
 };
 
 const syncAll = function(ui, context) {
-    injectAmosCss();
-    updateFactorLabels(ui);
+    if (_syncDepth > 0)
+        return;
+    _syncDepth++;
+    try {
+        injectAmosCss();
+        updateFactorLabels(ui);
 
-    let st = getModelState(ui, context);
-    if (typeof context.setCustomVariables === 'function') {
-        let customVars = [];
-        for (let i = 0; i < st.activeLatents.length; i++) {
-            customVars.push({ name: st.activeLatents[i], measureType: 'none', dataType: 'none', levels: [] });
+        let st = getModelState(ui, context);
+        if (context && !context.workspace) {
+            context.workspace = {};
         }
-        context.setCustomVariables(customVars);
-    }
 
-    if (ui.pathSupplier) {
-        ui.pathSupplier.setValue(context.valuesToItems(st.modelVars, FormatDef.variable));
-    }
-    if (ui.modSupplier) {
-        ui.modSupplier.setValue(context.valuesToItems(st.modVars, FormatDef.variable));
-    }
-    if (ui.covSupplier) {
-        ui.covSupplier.setValue(context.valuesToItems(st.covVars, FormatDef.variable));
-    }
+        // 1. Refresh all suppliers FIRST before touching customVariables
+        refreshSupplier(ui && ui.pathSupplier, st.modelVars, context);
+        refreshSupplier(ui && ui.modSupplier, st.modVars, context);
+        refreshSupplier(ui && ui.covSupplier, st.covVars, context);
 
-    if (ui.structuralModels) {
-        let prevVars = (context.workspace && Array.isArray(context.workspace.prevModelVars))
-            ? context.workspace.prevModelVars
-            : null;
-        let currentRows = context.cloneArray(ui.structuralModels.value(), []);
+        // 2. Sync structuralModels rows aligned to modelVars, preserving predictors by outcome name
+        if (ui && ui.structuralModels) {
+            let prevVars = (context.workspace && Array.isArray(context.workspace.prevModelVars))
+                ? context.workspace.prevModelVars
+                : null;
+            let currentRows = context.cloneArray(ui.structuralModels.value(), []);
 
-        // Map existing predictor rows by outcome name (or fall back to index on initial load)
-        let savedByOutcome = {};
-        if (prevVars && prevVars.length === currentRows.length) {
-            for (let i = 0; i < prevVars.length; i++) {
-                savedByOutcome[prevVars[i]] = currentRows[i];
+            let savedByOutcome = {};
+            if (prevVars && prevVars.length === currentRows.length) {
+                for (let i = 0; i < prevVars.length; i++) {
+                    savedByOutcome[prevVars[i]] = currentRows[i];
+                }
+            }
+
+            let validSet = {};
+            for (let i = 0; i < st.modelVars.length; i++) {
+                validSet[st.modelVars[i]] = true;
+            }
+
+            let newList = [];
+            for (let i = 0; i < st.modelVars.length; i++) {
+                let outcome = st.modelVars[i];
+                let existing = savedByOutcome.hasOwnProperty(outcome)
+                    ? savedByOutcome[outcome]
+                    : (currentRows[i] !== undefined ? currentRows[i] : []);
+                newList.push(filterTermList(existing, validSet, outcome));
+            }
+
+            ui.structuralModels.setValue(newList);
+            let labelVars = st.modelVars.slice();
+            applyOutcomeLabels(ui, labelVars);
+            setTimeout(() => applyOutcomeLabels(ui, labelVars), 0);
+            if (context.workspace) {
+                context.workspace.prevModelVars = labelVars;
             }
         }
 
-        let validSet = {};
-        for (let i = 0; i < st.modelVars.length; i++) {
-            validSet[st.modelVars[i]] = true;
+        // 3. Prune stale covariance pairs when variables are removed
+        if (ui && ui.covPairs && typeof context.checkPairsValue === 'function') {
+            context.checkPairsValue(ui.covPairs, st.covVars);
         }
 
-        let newList = [];
-        for (let i = 0; i < st.modelVars.length; i++) {
-            let outcome = st.modelVars[i];
-            let existing = savedByOutcome.hasOwnProperty(outcome)
-                ? savedByOutcome[outcome]
-                : (currentRows[i] !== undefined ? currentRows[i] : []);
-            newList.push(filterTermList(existing, validSet, outcome));
-        }
-
-        ui.structuralModels.setValue(newList);
-        if (typeof ui.structuralModels.applyToItems === 'function') {
-            ui.structuralModels.applyToItems(0, (item, index) => {
-                if (item && item.controls && item.controls[0] && index < st.modelVars.length) {
-                    item.controls[0].setPropertyValue('label', 'Outcome: ' + st.modelVars[index] + ' ←');
+        // 4. Notify jamovi customVariables ONLY when activeLatents actually changed
+        if (typeof context.setCustomVariables === 'function') {
+            let latKey = JSON.stringify(st.activeLatents);
+            if (!context.workspace || context.workspace.lastCustomLatents !== latKey) {
+                if (context.workspace) {
+                    context.workspace.lastCustomLatents = latKey;
                 }
-            });
+                let customVars = [];
+                for (let i = 0; i < st.activeLatents.length; i++) {
+                    customVars.push({ name: st.activeLatents[i], measureType: 'none', dataType: 'none', levels: [] });
+                }
+                context.setCustomVariables(customVars);
+            }
         }
-        if (context.workspace) {
-            context.workspace.prevModelVars = st.modelVars.slice();
-        }
+    } finally {
+        _syncDepth--;
     }
 };
 

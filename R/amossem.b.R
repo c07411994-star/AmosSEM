@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM: Main jamovi Analysis Implementation (R6 Class) — v1.3.1
+# AmosSEM: Main jamovi Analysis Implementation (R6 Class) — v1.3.2
 # ==============================================================================
 
 amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
@@ -316,14 +316,14 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 self$results$modelInfo$setContent(private$.formatHtmlNotice(
                     "AmosSEM — Quick Start",
                     paste0(
-                        "<p style='margin:0;'>Build your SEM/CFA model with zero-typing drag-and-drop on the left panel:</p>",
-                        "<ol style='margin:6px 0 0 18px; padding:0;'>",
-                        "<li><b>Latent Variables</b>: Drag observed indicators into each factor (F1, F2, ...). Scroll freely for 4+ factors!</li>",
-                        "<li><b>Structural Paths (&rarr;)</b>: Drag predictors into each Outcome box (no manual typing needed).</li>",
+                        "<p style='margin:0;'>Build your model with zero-typing drag-and-drop on the left panel:</p>",
+                        "<ul style='margin:6px 0 0 18px; padding:0;'>",
+                        "<li><b>Path Analysis (Observed Variables)</b>: Drag variables into <b>Observed Variables</b>, then drag predictors in <b>1. Structural Paths (&rarr;)</b>.</li>",
+                        "<li><b>Latent SEM / CFA</b>: Drag indicators into <b>Latent Variables</b> (scroll smoothly for 4+ factors), then set paths in <b>1. Structural Paths (&rarr;)</b>.</li>",
                         "<li><b>Control Variables (Covariates)</b>: Drag demographic/control variables once — automatically controls structural paths &amp; dummy-codes categories!</li>",
-                        "<li><b>Moderation (X &rarr; Y by W)</b>: Drag X, Y, and W — auto-centers &amp; creates X&times;W + Simple Slopes!</li>",
-                        "<li><b>Covariances (&harr;)</b>: Select 2 items and click &rarr; to add error or factor covariances.</li>",
-                        "</ol>"
+                        "<li><b>2. Moderation (X &rarr; Y by W)</b>: Drag X, Y, and W — auto-centers &amp; creates X&times;W + Simple Slopes!</li>",
+                        "<li><b>3. Covariances (&harr;)</b>: Select 2 items and click &rarr; to add error or factor covariances.</li>",
+                        "</ul>"
                     ),
                     tone = "info"
                 ))
