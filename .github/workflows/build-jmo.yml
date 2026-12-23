@@ -181,9 +181,50 @@ jobs:
             echo "::error::no .jmo produced"
             exit 1
           fi
-          echo "Inspecting: $JMO"
-          unzip -p "$JMO" "AmosSEM/jamovi.yaml" || true
-          unzip -l "$JMO" | grep -q "AmosSEM/R/AmosSEM" || { echo "::error::AmosSEM/R/AmosSEM missing from .jmo"; exit 1; }
+          PY=""
+          for p in python python3; do
+            if command -v "$p" >/dev/null 2>&1 && "$p" -c "import zipfile" >/dev/null 2>&1; then
+              PY="$p"
+              break
+            fi
+          done
+          if [ -z "$PY" ]; then
+            echo "::error::No Python interpreter with zipfile found"
+            exit 1
+          fi
+          echo "Inspecting: $JMO (using $PY)"
+          "$PY" - "$JMO" <<'PYEOF'
+          import os, sys, zipfile
+          jmo = sys.argv[1]
+          with zipfile.ZipFile(jmo, "r") as zf:
+              names = zf.namelist()
+              top_dirs = sorted({n.split("/")[0] for n in names if "/" in n})
+              r_pkgs = sorted({n.split("/")[2] for n in names if n.startswith("AmosSEM/R/") and len(n.split("/")) >= 3})
+              print(f"Total entries: {len(names)}")
+              print(f"Top-level dirs: {top_dirs}")
+              print(f"Bundled R packages under AmosSEM/R/: {r_pkgs}")
+              if "AmosSEM/jamovi.yaml" in names:
+                  print("--- AmosSEM/jamovi.yaml ---")
+                  print(zf.read("AmosSEM/jamovi.yaml").decode("utf-8", errors="replace"))
+              missing = [req for req in ("AmosSEM/jamovi.yaml", "AmosSEM/R/AmosSEM/DESCRIPTION") if req not in names]
+              if missing:
+                  print(f"::error::Missing required entries in {jmo}: {missing}")
+                  print("::error::First 30 archive entries:")
+                  for n in names[:30]:
+                      print(f"::error::  {n}")
+                  if os.path.exists("jmc_build.log"):
+                      with open("jmc_build.log", "r", encoding="utf-8", errors="replace") as lf:
+                          tail = lf.read().splitlines()[-15:]
+                      print("::error::Last 15 lines of jmc_build.log:")
+                      for line in tail:
+                          print(f"::error::  {line}")
+                  sys.exit(1)
+              if "AmosSEM/R/lavaan/DESCRIPTION" in names:
+                  print("[OK] AmosSEM/R/lavaan/DESCRIPTION bundled.")
+              else:
+                  print("::warning::AmosSEM/R/lavaan/DESCRIPTION not found inside .jmo (may be provided by base or missing).")
+              print("[OK] Verified required .jmo structure.")
+          PYEOF
           OUT="dist/AmosSEM-${{ matrix.platform }}-jamovi${{ matrix.line }}.jmo"
           cp "$JMO" "$OUT"
           ls -lh dist/
