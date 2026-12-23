@@ -165,7 +165,22 @@ jobs:
           rc <- system2("R", c("CMD", "INSTALL", "--no-multiarch", "."))
           stopifnot(rc == 0L)
           cat("[OK] Installed AmosSEM package with real jmvcore.\n")
-          source("tests/test_amossem.R")
+          calls <- character(0)
+          tryCatch(
+            withCallingHandlers(
+              source("tests/test_amossem.R"),
+              error = function(e) {
+                sc <- sys.calls()
+                calls <<- vapply(sc, function(cl) gsub("[\r\n]+", " ", paste(deparse(cl), collapse = " ")), character(1))
+              }
+            ),
+            error = function(e) {
+              msg <- gsub("[\r\n]+", " ", conditionMessage(e))
+              tr <- paste(utils::tail(calls, 6L), collapse = " -> ")
+              cat(sprintf("::error::R test failed: %s | calls: %s\n", msg, tr))
+              quit(status = 1L)
+            }
+          )
 
       - name: Upload rendered AMOS path diagrams
         if: always()

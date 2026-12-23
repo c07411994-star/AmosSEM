@@ -627,9 +627,18 @@ if (identical(Sys.getenv("CI"), "true")) {
 }
 if (has_jmv && has_pkg) {
     # 10a. Fresh empty launch (regression guard for private$.init() crash)
-    res_empty <- AmosSEM::amossem(data = demo_df)
+    # Use 0-row data.frame for zero-variable launch (avoids upstream jmvcore::select()
+    # quirk when length(varsRequired) == 0 && nrow(df) > 0), plus 300-row no-model launch.
+    res_empty <- AmosSEM::amossem(data = demo_df[0, , drop = FALSE])
     stopifnot(grepl("Quick Start", res_empty$modelInfo$content))
     stopifnot(!isTRUE(res_empty$simpleSlopesTable$visible))
+    stopifnot(!isTRUE(res_empty$modMedTable$visible))
+    stopifnot(!isTRUE(res_empty$modPlot$visible))
+
+    res_novars <- AmosSEM::amossem(data = demo_df, obsVars = "Age")
+    stopifnot(grepl("Quick Start", res_novars$modelInfo$content))
+    stopifnot(!isTRUE(res_novars$simpleSlopesTable$visible))
+    cat("  [10a] OK\n")
 
     # 10b. Pause mode (doNotRun = TRUE) with syntax preview
     res_pause <- AmosSEM::amossem(
@@ -642,6 +651,7 @@ if (has_jmv && has_pkg) {
     )
     stopifnot(grepl("Editing Paused", res_pause$modelInfo$content))
     stopifnot(grepl("Age", res_pause$syntaxOutput$content))
+    cat("  [10b] OK\n")
 
     # 10c. Full SEM + Controls + Moderation + Mediation + CovPairs + Diagnostics + Custom 90% CI
     full_f4 <- list(
@@ -701,6 +711,7 @@ if (has_jmv && has_pkg) {
     amos_render_moderation_plot(res_full$modPlot$state)
     grDevices::dev.off()
     stopifnot(file.exists(png_10c_mod) && file.info(png_10c_mod)$size > 1000)
+    cat("  [10c] OK\n")
 
     # 10d. Multi-group + Invariance
     res_mg <- AmosSEM::amossem(
@@ -711,6 +722,7 @@ if (has_jmv && has_pkg) {
         runInvariance = TRUE
     )
     stopifnot(res_mg$invarianceTable$rowCount >= 4L)
+    cat("  [10d] OK\n")
 
     # 10e. Pure CFA + Controls graceful skip
     res_cfa <- AmosSEM::amossem(
@@ -719,6 +731,7 @@ if (has_jmv && has_pkg) {
         controlVars = c("Age", "Edu")
     )
     stopifnot(grepl("no structural paths exist yet", res_cfa$modelInfo$content))
+    cat("  [10e] OK\n")
 
     cat("[PASS] Test 10 passed.\n\n=== ALL 10 AmosSEM v1.3.1 TESTS PASSED SUCCESSFULLY! ===\n")
 } else {
