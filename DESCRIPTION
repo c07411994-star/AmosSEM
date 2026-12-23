@@ -1,23 +1,24 @@
 Package: AmosSEM
 Type: Package
 Title: AMOS-Style Structural Equation Modeling for jamovi
-Version: 1.3.2
+Version: 1.4.0
 Date: 2026-12-23
 Author: AmosSEM Contributors
 Maintainer: AmosSEM Contributors <amossem@example.com>
 Description: An AMOS-inspired Structural Equation Modeling (SEM) and
     Confirmatory Factor Analysis (CFA) module for jamovi powered by lavaan.
-    Supports native GUI construction of latent variables, structural paths,
-    one-click control variables (covariates with auto dummy coding and
-    exogenous latent covariances), one-step zero-jargon moderation
-    (auto-centering, product indicators, binary moderators, delta-method simple
-    slopes, Hayes IMM moderated mediation, and interaction plots), covariances,
-    automatic indirect/mediation effects with Zhao et al. (2010) classification
-    and bootstrap confidence intervals, CR/AVE/alpha/Fornell-Larcker/HTMT
-    reliability and validity, AMOS-style univariate and Mardia multivariate normality, Mahalanobis d-squared outlier
-    diagnostics, local residual misfit, 5-level multi-group invariance testing,
-    modification indices, APA 7th draft summaries, and pure-R AMOS-style path
-    diagrams.
+    Supports native GUI construction of latent variables, observed path models,
+    structural paths, one-step zero-jargon mediation (simple, parallel with
+    automatic mediator disturbance covariances, and serial chains with 1-click
+    bootstrap CIs and Zhao et al., 2010 classification), one-step zero-jargon
+    moderation (auto-centering, product indicators, binary moderators,
+    delta-method simple slopes, Hayes IMM moderated mediation, and interaction
+    plots), one-click control variables (auto dummy coding and exogenous latent
+    covariances), covariances, CR/AVE/alpha/Fornell-Larcker/HTMT reliability
+    and validity, AMOS-style univariate and Mardia multivariate normality,
+    Mahalanobis d-squared outlier diagnostics, local residual misfit,
+    multi-group measurement and structural invariance testing, modification
+    indices, APA 7th draft summaries, and pure-R AMOS-style path diagrams.
 License: GPL (>= 3)
 Encoding: UTF-8
 Imports:

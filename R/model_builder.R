@@ -39,7 +39,7 @@ amos_find_mediation_paths <- function(edges, max_depth = 5L, exclude_sources = c
     for (i in seq_len(nrow(edges))) {
         u <- edges$from[i]
         v <- edges$to[i]
-        lbl <- edges$eff_label[i]
+        lbl <- if ("eff_label" %in% names(edges)) edges$eff_label[i] else ""
         adj[[u]] <- append(adj[[u]], list(list(to = v, label = lbl)))
     }
 
@@ -67,7 +67,7 @@ amos_find_mediation_paths <- function(edges, max_depth = 5L, exclude_sources = c
     }
 
     for (start_node in nodes) {
-        if (start_node %in% exclude_sources || grepl("^Mod_.+_x_.+$", start_node)) next
+        if (start_node %in% exclude_sources || grepl("^Mod_(.+_x_.+|int_[0-9]+)$", start_node)) next
         dfs(start_node, start_node, character(0))
     }
 
@@ -84,6 +84,7 @@ amos_find_mediation_paths <- function(edges, max_depth = 5L, exclude_sources = c
 #' @param autoIndirect Logical, whether to auto-generate indirect & total effects
 #' @param n_groups Integer, number of groups (1 for single-group)
 #' @param control_vars Character vector of control variable column names (excluded from auto mediation/labels)
+#' @param exclude_sources Character vector of additional source nodes to exclude from auto mediation (e.g., pure moderators W)
 #' @return List with syntax, latents, edges, covs, indirect_meta, has_model
 amos_build_model <- function(
     factors = list(),
@@ -93,10 +94,19 @@ amos_build_model <- function(
     customSyntax = "",
     autoIndirect = FALSE,
     n_groups = 1L,
-    control_vars = character(0)
+    control_vars = character(0),
+    exclude_sources = character(0)
 ) {
     lines <- character(0)
     latents <- list()
+    all_exclude_sources <- unique(c(as.character(control_vars), as.character(exclude_sources)))
+
+    # Local ASCII slug helper (avoids load-order dependency on controls.R)
+    slug_ascii <- function(x) {
+        s <- gsub("[^A-Za-z0-9]+", "_", trimws(as.character(x)))
+        s <- gsub("^_+|_+$", "", s)
+        s
+    }
 
     # 1. Measurement Model (Latent Variables: =~)
     meas_lines <- character(0)
@@ -118,6 +128,7 @@ amos_build_model <- function(
     }
 
     # 2. Structural Model (Regressions: ~)
+    # Pass 1: collect raw structural edges preserving user-defined labels
     edge_from <- character(0)
     edge_to <- character(0)
     edge_user_label <- character(0)
@@ -131,17 +142,10 @@ amos_build_model <- function(
             ul <- amos_safe_label(if (is.null(p$label)) "" else p$label)
             if (!nzchar(fr) || !nzchar(to) || identical(fr, to)) next
 
-            # Assign automatic label only when needed for single-group autoIndirect
-            # (skip control variable edges so lavaan syntax remains clean)
-            eff_lbl <- ul
-            if (!nzchar(eff_lbl) && isTRUE(autoIndirect) && n_groups <= 1L && !(fr %in% control_vars)) {
-                eff_lbl <- paste0("b_", length(edge_from) + 1L)
-            }
-
             edge_from <- c(edge_from, fr)
             edge_to <- c(edge_to, to)
             edge_user_label <- c(edge_user_label, ul)
-            edge_eff_label <- c(edge_eff_label, eff_lbl)
+            edge_eff_label <- c(edge_eff_label, ul)
         }
     }
 
@@ -152,6 +156,45 @@ amos_build_model <- function(
         eff_label = edge_eff_label,
         stringsAsFactors = FALSE
     )
+
+    # Pass 2: When autoIndirect = TRUE in single-group mode, first trace mediation chains
+    # on raw edges and ONLY assign b_k labels to edges participating in a mediation chain
+    # or direct edge of a mediated (source, target) pair (keeps simple regressions clean!).
+    raw_med_paths <- list()
+    if (isTRUE(autoIndirect) && nrow(edges_df) > 0L && n_groups <= 1L) {
+        raw_med_paths <- amos_find_mediation_paths(edges_df, exclude_sources = all_exclude_sources)
+        if (length(raw_med_paths) > 0L) {
+            part_keys <- character(0)
+            for (m in raw_med_paths) {
+                nds <- m$nodes
+                if (length(nds) >= 2L) {
+                    for (k in seq_len(length(nds) - 1L)) {
+                        part_keys <- c(part_keys, paste0(nds[k], "->", nds[k + 1L]))
+                    }
+                }
+                part_keys <- c(part_keys, paste0(m$source, "->", m$target))
+            }
+            part_keys <- unique(part_keys)
+
+            used_edge_lbls <- unique(edges_df$eff_label[nzchar(edges_df$eff_label)])
+            b_counter <- 0L
+            for (i in seq_len(nrow(edges_df))) {
+                ek <- paste0(edges_df$from[i], "->", edges_df$to[i])
+                if ((ek %in% part_keys) &&
+                    !nzchar(edges_df$eff_label[i]) &&
+                    !(edges_df$from[i] %in% all_exclude_sources)) {
+                    b_counter <- b_counter + 1L
+                    cand <- paste0("b_", b_counter)
+                    while (cand %in% used_edge_lbls) {
+                        b_counter <- b_counter + 1L
+                        cand <- paste0("b_", b_counter)
+                    }
+                    edges_df$eff_label[i] <- cand
+                    used_edge_lbls <- c(used_edge_lbls, cand)
+                }
+            }
+        }
+    }
 
     if (nrow(edges_df) > 0L) {
         reg_lines <- character(0)
@@ -200,16 +243,39 @@ amos_build_model <- function(
         effectType = character(0),
         pathDesc = character(0),
         formula = character(0),
+        source = character(0),
+        target = character(0),
         stringsAsFactors = FALSE
     )
 
+    used_def_labels <- unique(edges_df$eff_label[nzchar(edges_df$eff_label)])
+    alloc_def_label <- function(prefix, src, tgt, pair_idx) {
+        s_src <- slug_ascii(src)
+        s_tgt <- slug_ascii(tgt)
+        base <- if (nzchar(s_src) && nzchar(s_tgt)) {
+            paste0(prefix, "_", s_src, "_", s_tgt)
+        } else {
+            paste0(prefix, "_", pair_idx)
+        }
+        if (grepl("^[0-9]", base)) base <- paste0("p_", base)
+        cand <- base
+        suffix <- 2L
+        while (cand %in% used_def_labels) {
+            cand <- paste0(base, "_", suffix)
+            suffix <- suffix + 1L
+        }
+        used_def_labels <<- c(used_def_labels, cand)
+        cand
+    }
+
     def_lines <- character(0)
-    if (isTRUE(autoIndirect) && nrow(edges_df) > 0L && n_groups <= 1L) {
-        med_paths <- amos_find_mediation_paths(edges_df, exclude_sources = control_vars)
+    if (isTRUE(autoIndirect) && nrow(edges_df) > 0L && n_groups <= 1L && length(raw_med_paths) > 0L) {
+        med_paths <- amos_find_mediation_paths(edges_df, exclude_sources = all_exclude_sources)
         if (length(med_paths) > 0L) {
             pair_keys <- unique(vapply(med_paths, function(m) paste0(m$source, "|||", m$target), character(1)))
             ind_counter <- 0L
-            for (pk in pair_keys) {
+            for (pair_idx in seq_along(pair_keys)) {
+                pk <- pair_keys[pair_idx]
                 parts <- strsplit(pk, "|||", fixed = TRUE)[[1L]]
                 src <- parts[1L]
                 tgt <- parts[2L]
@@ -220,43 +286,55 @@ amos_build_model <- function(
                 direct_lbl <- if (nrow(direct_rows) > 0L) direct_rows$eff_label[1L] else ""
 
                 if (nzchar(direct_lbl)) {
-                    dir_name <- paste0("dir_", amos_safe_label(src), "_", amos_safe_label(tgt))
+                    dir_name <- alloc_def_label("dir", src, tgt, pair_idx)
                     def_lines <- c(def_lines, paste0(dir_name, " := ", direct_lbl))
                     indirect_meta <- rbind(indirect_meta, data.frame(
                         label = dir_name,
                         effectType = "Direct",
-                        pathDesc = paste0(src, " -> ", tgt),
+                        pathDesc = paste0(src, " → ", tgt),
                         formula = direct_lbl,
+                        source = src,
+                        target = tgt,
                         stringsAsFactors = FALSE
                     ))
                 }
 
                 ind_names <- character(0)
                 for (m in sub_meds) {
+                    if (any(!nzchar(m$labels))) next
                     ind_counter <- ind_counter + 1L
                     ind_name <- paste0("ind_", ind_counter)
+                    while (ind_name %in% used_def_labels) {
+                        ind_counter <- ind_counter + 1L
+                        ind_name <- paste0("ind_", ind_counter)
+                    }
+                    used_def_labels <- c(used_def_labels, ind_name)
                     expr <- paste(m$labels, collapse = " * ")
                     def_lines <- c(def_lines, paste0(ind_name, " := ", expr))
                     ind_names <- c(ind_names, ind_name)
                     indirect_meta <- rbind(indirect_meta, data.frame(
                         label = ind_name,
                         effectType = "Specific Indirect",
-                        pathDesc = paste(m$nodes, collapse = " -> "),
+                        pathDesc = paste(m$nodes, collapse = " → "),
                         formula = expr,
+                        source = src,
+                        target = tgt,
                         stringsAsFactors = FALSE
                     ))
                 }
 
                 # Total indirect (if more than one indirect path)
                 if (length(ind_names) > 1L) {
-                    tot_ind_name <- paste0("tot_ind_", amos_safe_label(src), "_", amos_safe_label(tgt))
+                    tot_ind_name <- alloc_def_label("tot_ind", src, tgt, pair_idx)
                     tot_ind_expr <- paste(ind_names, collapse = " + ")
                     def_lines <- c(def_lines, paste0(tot_ind_name, " := ", tot_ind_expr))
                     indirect_meta <- rbind(indirect_meta, data.frame(
                         label = tot_ind_name,
                         effectType = "Total Indirect",
-                        pathDesc = paste0(src, " ~> ", tgt, " (all indirect)"),
+                        pathDesc = paste0(src, " → ", tgt, " (all indirect)"),
                         formula = tot_ind_expr,
+                        source = src,
+                        target = tgt,
                         stringsAsFactors = FALSE
                     ))
                 }
@@ -264,14 +342,16 @@ amos_build_model <- function(
                 # Total effect (direct + all indirect)
                 tot_terms <- c(if (nzchar(direct_lbl)) direct_lbl else character(0), ind_names)
                 if (length(tot_terms) >= 1L) {
-                    tot_name <- paste0("total_", amos_safe_label(src), "_", amos_safe_label(tgt))
+                    tot_name <- alloc_def_label("total", src, tgt, pair_idx)
                     tot_expr <- paste(tot_terms, collapse = " + ")
                     def_lines <- c(def_lines, paste0(tot_name, " := ", tot_expr))
                     indirect_meta <- rbind(indirect_meta, data.frame(
                         label = tot_name,
                         effectType = "Total",
-                        pathDesc = paste0(src, " => ", tgt, " (total)"),
+                        pathDesc = paste0(src, " → ", tgt, " (total)"),
                         formula = tot_expr,
+                        source = src,
+                        target = tgt,
                         stringsAsFactors = FALSE
                     ))
                 }
@@ -292,6 +372,8 @@ amos_build_model <- function(
                 effectType = "Custom Defined",
                 pathDesc = ex,
                 formula = ex,
+                source = "",
+                target = "",
                 stringsAsFactors = FALSE
             ))
         }

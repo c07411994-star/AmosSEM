@@ -44,7 +44,7 @@ amos_compute_reliability <- function(fit, data, group_var = NULL, group_labels =
 
     all_latents <- unique(load_all$lhs)
     # First-order loadings: rhs is observed (not another latent); exclude synthetic interaction latents
-    load_fo <- load_all[!(load_all$rhs %in% all_latents) & !grepl("^Mod_.+_x_.+$", load_all$lhs), , drop = FALSE]
+    load_fo <- load_all[!(load_all$rhs %in% all_latents) & !grepl("^Mod_(.+_x_.+|int_[0-9]+)$", load_all$lhs), , drop = FALSE]
     if (nrow(load_fo) == 0L) return(empty_df)
 
     has_group <- !is.null(group_var) && nzchar(as.character(group_var)) && (group_var %in% names(data))
@@ -701,9 +701,18 @@ amos_classify_mediation <- function(direct_row, ind_row, total_row = NULL, ci_us
     }
 
     ind_sig <- is_sig(ind_row)
+    if (is.null(direct_row) || nrow(direct_row) == 0L) {
+        med_class <- if (ind_sig) {
+            "Indirect Significant (Direct Omitted)"
+        } else {
+            "Indirect Not Significant (Direct Omitted)"
+        }
+        return(list(med_class = med_class, pct_mediated = NA_real_))
+    }
+
     dir_sig <- is_sig(direct_row)
     ind_est <- if (!is.null(ind_row) && nrow(ind_row) > 0L) as.numeric(ind_row$est[1L]) else NA_real_
-    dir_est <- if (!is.null(direct_row) && nrow(direct_row) > 0L) as.numeric(direct_row$est[1L]) else NA_real_
+    dir_est <- as.numeric(direct_row$est[1L])
     tot_est <- if (!is.null(total_row) && nrow(total_row) > 0L) as.numeric(total_row$est[1L]) else NA_real_
 
     med_class <- if (ind_sig && !dir_sig) {
@@ -741,6 +750,14 @@ amos_classify_mediation <- function(direct_row, ind_row, total_row = NULL, ci_us
 #' @param reg_df data.frame of structural regressions (or NULL)
 #' @param ind_df data.frame of indirect/mediation rows with med_class (or NULL)
 #' @param slopes_df data.frame from amos_compute_simple_slopes() (or NULL)
+#' @param control_vars_desc Character vector of original control variable names
+#' @param control_cols Character vector of control predictor column names
+#' @param control_targets Character vector of controlled endogenous variable names
+#' @param ci_level Numeric confidence interval percentage (default 95)
+#' @param modmed_df data.frame from amos_compute_modmed() (or NULL)
+#' @param has_latents Logical whether model contains latent factors
+#' @param has_regressions Logical whether model contains structural regressions
+#' @param display_map Named list mapping synthetic variable names to display labels
 #' @return Character HTML snippet
 amos_generate_apa <- function(
     fit_vals,
@@ -756,7 +773,12 @@ amos_generate_apa <- function(
     slopes_df = NULL,
     control_vars_desc = character(0),
     control_cols = character(0),
-    control_targets = character(0)
+    control_targets = character(0),
+    ci_level = 95,
+    modmed_df = NULL,
+    has_latents = TRUE,
+    has_regressions = TRUE,
+    display_map = list()
 ) {
     fmt_p <- function(p) {
         if (is.null(p) || is.na(p)) return("<i>p</i> = NA")
@@ -771,9 +793,27 @@ amos_generate_apa <- function(
         if (is.null(x) || is.na(x)) return("NA")
         sprintf("%.2f", x)
     }
+    fmt_var <- function(nm) {
+        s <- as.character(nm)[1L]
+        if (!is.null(display_map) && length(display_map) > 0L && (s %in% names(display_map))) {
+            return(as.character(display_map[[s]]))
+        }
+        gsub("^Mod_(.+)_x_(.+)$", "\\1 × \\2", s)
+    }
 
-    df_txt <- if (!is.na(fit_vals$df)) as.integer(round(fit_vals$df)) else "NA"
+    ci_lvl_txt <- if (is.null(ci_level) || is.na(ci_level)) "95" else as.character(ci_level)
+    df_int <- if (!is.null(fit_vals$df) && !is.na(fit_vals$df)) as.integer(round(fit_vals$df)) else NA_integer_
+    df_txt <- if (!is.na(df_int)) df_int else "NA"
+    is_saturated <- !is.na(df_int) && df_int == 0L
     grp_txt <- if (n_groups > 1L) paste0(" across ", n_groups, " groups") else ""
+
+    model_noun <- if (!isTRUE(has_latents)) {
+        "A path analysis model"
+    } else if (!isTRUE(has_regressions)) {
+        "A confirmatory factor analysis (CFA) model"
+    } else {
+        "A structural equation model"
+    }
 
     fit_eval <- "acceptable"
     if (!is.na(fit_vals$cfi) && !is.na(fit_vals$rmsea)) {
@@ -794,23 +834,31 @@ amos_generate_apa <- function(
         "listwise deletion"
     )
 
+    fit_sentence <- if (is_saturated) {
+        "The model was just-identified (saturated; <i>df</i> = 0), so global fit indices are not testable and interpretation focuses on path estimates and <i>R</i>&sup2;."
+    } else {
+        paste0(
+            "The model demonstrated <b>", fit_eval, "</b> fit to the data: ",
+            "&chi;&sup2;(", df_txt, ") = ", fmt_d2(fit_vals$chisq), ", ", fmt_p(fit_vals$pvalue),
+            if (!is.na(fit_vals$cmin_df)) paste0(", &chi;&sup2;/<i>df</i> = ", fmt_d2(fit_vals$cmin_df)) else "",
+            ", CFI = ", fmt_d3(fit_vals$cfi),
+            ", TLI = ", fmt_d3(fit_vals$tli),
+            ", RMSEA = ", fmt_d3(fit_vals$rmsea),
+            if (!is.na(fit_vals$rmsea_lo) && !is.na(fit_vals$rmsea_hi)) {
+                paste0(" (90% CI [", fmt_d3(fit_vals$rmsea_lo), ", ", fmt_d3(fit_vals$rmsea_hi), "])")
+            } else "",
+            ", SRMR = ", fmt_d3(fit_vals$srmr), "."
+        )
+    }
+
     p1 <- paste0(
-        "A structural equation model (<i>N</i> = ", n_obs, grp_txt,
+        model_noun, " (<i>N</i> = ", n_obs, grp_txt,
         ") was estimated using ", estimator, " estimation with ", miss_txt,
         " for missing data (SE/CI: ", se_desc, "). ",
-        "The model demonstrated <b>", fit_eval, "</b> fit to the data: ",
-        "&chi;&sup2;(", df_txt, ") = ", fmt_d2(fit_vals$chisq), ", ", fmt_p(fit_vals$pvalue),
-        if (!is.na(fit_vals$cmin_df)) paste0(", &chi;&sup2;/<i>df</i> = ", fmt_d2(fit_vals$cmin_df)) else "",
-        ", CFI = ", fmt_d3(fit_vals$cfi),
-        ", TLI = ", fmt_d3(fit_vals$tli),
-        ", RMSEA = ", fmt_d3(fit_vals$rmsea),
-        if (!is.na(fit_vals$rmsea_lo) && !is.na(fit_vals$rmsea_hi)) {
-            paste0(" (90% CI [", fmt_d3(fit_vals$rmsea_lo), ", ", fmt_d3(fit_vals$rmsea_hi), "])")
-        } else "",
-        ", SRMR = ", fmt_d3(fit_vals$srmr), "."
+        fit_sentence
     )
 
-    parts <- c(paste0("<p style='margin:0 0 6px 0;'>", p1, "</p>"))
+    parts <- c(p1)
 
     # Control variables summary sentence
     if (!is.null(control_vars_desc) && length(control_vars_desc) > 0L) {
@@ -818,8 +866,8 @@ amos_generate_apa <- function(
             paste0(" (applied to ", paste(control_targets, collapse = ", "), ")")
         } else ""
         parts <- c(parts, paste0(
-            "<p style='margin:0 0 6px 0;'>All structural paths were estimated while controlling for ",
-            paste(control_vars_desc, collapse = ", "), tgt_txt, ".</p>"
+            "All structural paths were estimated while controlling for ",
+            paste(control_vars_desc, collapse = ", "), tgt_txt, "."
         ))
     }
 
@@ -845,7 +893,7 @@ amos_generate_apa <- function(
                     )
                 }
             }
-            parts <- c(parts, paste0("<p style='margin:0 0 6px 0;'>", rel_txt, "</p>"))
+            parts <- c(parts, rel_txt)
         }
     }
 
@@ -860,7 +908,7 @@ amos_generate_apa <- function(
         if (nrow(sig_reg) > 0L) {
             n_show <- min(nrow(sig_reg), 6L)
             descs <- vapply(seq_len(n_show), function(i) {
-                rhs_disp <- gsub("^Mod_(.+)_x_(.+)$", "\\1 × \\2", sig_reg$rhs[i])
+                rhs_disp <- fmt_var(sig_reg$rhs[i])
                 paste0(
                     rhs_disp, " &rarr; ", sig_reg$lhs[i],
                     " (&beta; = ", fmt_d3(sig_reg$std.all[i]),
@@ -870,8 +918,8 @@ amos_generate_apa <- function(
             }, character(1))
             extra <- if (nrow(sig_reg) > n_show) paste0(" (and ", nrow(sig_reg) - n_show, " more)") else ""
             parts <- c(parts, paste0(
-                "<p style='margin:0 0 6px 0;'>Statistically significant structural paths included: ",
-                paste(descs, collapse = "; "), extra, ".</p>"
+                "Statistically significant structural paths included: ",
+                paste(descs, collapse = "; "), extra, "."
             ))
         }
     }
@@ -882,49 +930,85 @@ amos_generate_apa <- function(
         if (nrow(spec) > 0L) {
             n_show <- min(nrow(spec), 4L)
             mdescs <- vapply(seq_len(n_show), function(i) {
-                cls <- if (!is.null(spec$med_class[i]) && nzchar(spec$med_class[i])) {
+                cls <- if (("med_class" %in% names(spec)) && !is.null(spec$med_class[i]) && !is.na(spec$med_class[i]) && nzchar(spec$med_class[i])) {
                     paste0(" [", spec$med_class[i], "]")
+                } else ""
+                beta_txt <- if (("std_all" %in% names(spec)) && !is.na(spec$std_all[i])) {
+                    paste0(", &beta; = ", fmt_d3(spec$std_all[i]))
+                } else ""
+                pct_txt <- if (("pct_mediated" %in% names(spec)) && !is.na(spec$pct_mediated[i]) && is.finite(spec$pct_mediated[i])) {
+                    sprintf(", %.1f%% mediated", as.numeric(spec$pct_mediated[i]))
                 } else ""
                 paste0(
                     spec$pathDesc[i],
                     " (<i>B</i> = ", fmt_d2(spec$est[i]),
-                    ", CI [", fmt_d2(spec$ci_lower[i]), ", ", fmt_d2(spec$ci_upper[i]), "])",
+                    beta_txt,
+                    ", ", ci_lvl_txt, "% CI [", fmt_d2(spec$ci_lower[i]), ", ", fmt_d2(spec$ci_upper[i]), "]",
+                    pct_txt, ")",
                     cls
                 )
             }, character(1))
+            extra_m <- if (nrow(spec) > n_show) paste0(" (and ", nrow(spec) - n_show, " more)") else ""
             parts <- c(parts, paste0(
-                "<p style='margin:0 0 6px 0;'>Mediation analysis: ",
-                paste(mdescs, collapse = "; "), ".</p>"
+                "Mediation analysis: ",
+                paste(mdescs, collapse = "; "), extra_m, "."
             ))
         }
     }
 
-    # Moderation summary (unique significant interactions)
+    # Moderation summary (both significant and non-significant interactions)
     if (!is.null(slopes_df) && nrow(slopes_df) > 0L) {
         uniq_idx <- !duplicated(paste(slopes_df$group, slopes_df$mod_index, sep = "|||"))
-        mods_u <- slopes_df[uniq_idx & !is.na(slopes_df$int_p) & slopes_df$int_p < 0.05, , drop = FALSE]
+        mods_u <- slopes_df[uniq_idx, , drop = FALSE]
         if (nrow(mods_u) > 0L) {
-            s_descs <- vapply(seq_len(min(nrow(mods_u), 4L)), function(i) {
+            n_show <- min(nrow(mods_u), 4L)
+            s_descs <- vapply(seq_len(n_show), function(i) {
+                is_sig_int <- !is.na(mods_u$int_p[i]) && mods_u$int_p[i] < 0.05
+                verb <- if (is_sig_int) "significantly moderated" else "did not significantly moderate"
                 paste0(
-                    mods_u$moderator[i], " moderated ", mods_u$path_label[i],
+                    mods_u$moderator[i], " ", verb, " ", mods_u$path_label[i],
                     " (interaction <i>B</i> = ", fmt_d2(mods_u$int_est[i]),
                     ", <i>z</i> = ", fmt_d2(mods_u$int_z[i]),
                     ", ", fmt_p(mods_u$int_p[i]), ")"
                 )
             }, character(1))
+            extra_s <- if (nrow(mods_u) > n_show) paste0(" (and ", nrow(mods_u) - n_show, " more)") else ""
             parts <- c(parts, paste0(
-                "<p style='margin:0;'>Moderation analysis: ",
-                paste(s_descs, collapse = "; "), ".</p>"
+                "Moderation analysis: ",
+                paste(s_descs, collapse = "; "), extra_s, "."
             ))
         }
     }
+
+    # Hayes (2015) Index of Moderated Mediation (IMM) summary
+    if (!is.null(modmed_df) && nrow(modmed_df) > 0L) {
+        n_show <- min(nrow(modmed_df), 3L)
+        imm_descs <- vapply(seq_len(n_show), function(i) {
+            paste0(
+                modmed_df$med_path[i], " by ", modmed_df$moderator[i],
+                " [", modmed_df$stage[i], "]: IMM = ", fmt_d3(modmed_df$imm[i]),
+                ", ", ci_lvl_txt, "% CI [", fmt_d3(modmed_df$ci_lower[i]), ", ", fmt_d3(modmed_df$ci_upper[i]), "], ",
+                fmt_p(modmed_df$pvalue[i])
+            )
+        }, character(1))
+        extra_imm <- if (nrow(modmed_df) > n_show) paste0(" (and ", nrow(modmed_df) - n_show, " more)") else ""
+        parts <- c(parts, paste0(
+            "Moderated mediation (Hayes, 2015): ",
+            paste(imm_descs, collapse = "; "), extra_imm, "."
+        ))
+    }
+
+    para_html <- vapply(seq_along(parts), function(idx) {
+        mb <- if (idx < length(parts)) "6px" else "0"
+        paste0("<p style='margin:0 0 ", mb, " 0;'>", parts[idx], "</p>")
+    }, character(1))
 
     paste0(
         "<div style='border-left:4px solid #0F766E; background:#F0FDFA; padding:10px 14px; ",
         "border-radius:4px; font-family:Georgia, serif; font-size:13px; line-height:1.55; color:#134E4A;'>",
         "<div style='font-family:sans-serif; font-weight:bold; font-size:12px; margin-bottom:5px; color:#0F766E;'>",
         "APA 7th Style Draft Summary (Verify Before Publication)</div>",
-        paste(parts, collapse = ""),
+        paste(para_html, collapse = ""),
         "</div>"
     )
 }

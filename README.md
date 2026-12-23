@@ -1,53 +1,64 @@
-# AmosSEM v1.3.2 — AMOS-Style Structural Equation Modeling for jamovi
+# AmosSEM v1.4.0 — AMOS-Style Structural Equation Modeling for jamovi
 
-**AmosSEM** 是一套專為 **jamovi** 設計、以 **R (`lavaan`)** 為核心的 **AMOS 風格結構方程模型（SEM / CFA）模組**。借鏡 `pathj` 最順手的「拖拉式路徑建構」，並加入 **一鍵控制變項（Control Variables / Covariates）** 與 **無腦一步驟調節效果分析**，同時以純 R + `lavaan` 實作完整信效度、常態／離群值診斷、5 層恆等性、**AMOS 風格路徑圖** 與 APA 7th 摘要草稿，無需安裝 `semPlot` 或 `semTools`。
+**AmosSEM** 是一套專為 **jamovi** 設計、以 **R (`lavaan`)** 為核心的 **AMOS 風格結構方程模型（SEM / Path Analysis / CFA）模組**。借鏡 `pathj` 最順手的「拖拉式路徑建構」，並內建 **無腦一步驟中介分析（One-Step Mediation `X → M → Y`）**、**無腦一步驟調節分析（One-Step Moderation `X → Y by W`）** 與 **一鍵控制變項（Control Variables / Covariates）**，同時以純 R + `lavaan` 實作完整信效度、常態／離群值診斷、多群組恆等性、**AMOS 風格路徑圖** 與 APA 7th 摘要草稿，無需安裝 `semPlot` 或 `semTools`。
 
 ---
 
-## v1.3.2 最新優化：修復觀察變項同步與精簡 UI/UX 排版
+## v1.4.0 重大更新：無腦一步驟中介（`X → M → Y`）、`jus: '3.0'` 供應器徹底修復與路徑圖升級
 
-- **v1.3.2 修復與優化**：
-  - 修復將變項放入 **`Observed Variables`** 時未同步出現於 **`1. Structural Paths`**／`Moderation`／`Covariances` 的問題（移除 `setCustomVariables` 同步遞迴，並將 `structuralModels` 標題元件改為標準 `Label` 讓 `Outcome: ... ←` 即時更新）。
-  - 縮小 **`Latent Variables`** 區塊高度（`largest` → `large`，減半但保留 4+ 因子流暢捲動），放大 **`Observed Variables`**（`small` → `normal`），將區塊編號 `1.`–`9.` 並以雙欄整理選項、預設收合次要進階面板，讓畫面更清爽。
-- **v1.3.1 修復**：修正 jamovi 開啟分析時於 `private$.init()` 誤呼叫 `tbl$getColumn("std_ci_lower")` 所致之閃退錯誤（改為先檢查 `names(tbl$columns)` 並於無調節項時預設隱藏調節表格），且 CI 改為安裝真實 `jmvcore` 並執行完整端對端測試。
+- **全新「2. One-Step Mediation (`X → M → Y`)」無腦一步驟中介面板**：
+  - 在 3 欄式表格直接拖入 **`Predictor (X)`**、**`Mediator(s) (M)`**、**`Outcome (Y)`**，支援 **單一中介**、**平行多重中介**（同一列拖入多個 `M`，系統自動依 Preacher & Hayes, 2008 / PROCESS Model 4 補上中介殘差共變 `M1 ~~ M2`，並計算 Specific Indirect、Total Indirect、`% Mediated` 與 Zhao et al., 2010 分類）以及 **序列中介**（多列串接自動去重追蹤）。
+  - 內建 **`Include Direct Path (X → Y)`**（預設勾選；關閉時正確標示 `Direct Omitted` 不誤判為完全中介）、**`Use Bootstrap CI for Mediation`** 一鍵切換 Bootstrap 信賴區間，以及預設開啟的 **`Compute Indirect, Direct & Total Effects`**（無中介鏈時自動隱藏表格且不額外標註 `b_1*` 標籤）。
+  - 與 **`3. One-Step Moderation`** 及 **`Control Variables`** 無縫整合：同時設定中介與第一／二階段調節時，自動計算 **Hayes (2015) IMM 調節中介指數**，且自動排除純調節變項 `W` 與控制變項誤入中介路徑。
+- **徹底修復 `jus: '3.0'` 下 `Structural Paths` / `Mediation` / `Moderation` / `Covariances` 空白不同步**：
+  - 修正 jamovi `jus: '3.0'` 執行環境中 `utils` 為詞法全域變數（非 `this`/`context` 方法）所造成的供應器不同步與 `covSupplier` 錯誤，補上單一潛在因素重新命名自動追蹤、新變項不竊取既有預測項與完整過期變項清理。
+- **AMOS 路徑圖與統計引擎全面強化**：
+  - **經典中介三角形排版與避讓弧線**：`X → M → Y`（含直接路徑 `X → Y`）自動將單一中介節點 `M` 上提形成經典 AMOS／Hayes 三角形，跨層箭頭不再穿透 `M`；多重中介跨層直連自動改繪柔順曲線箭頭。
+  - **修復觀察中介變項誤差圓重疊**：所有結構節點（潛在與觀察）之 `e`/`d` 殘差圓統一置於上方（由上而下模式則置於左側），`R²` 標章置於右下方，且依最大層節點數動態縮放高度。
+  - **徹底解決中文／CJK 變項名稱碰撞**：交互項與自動定義參數全面改用精確複合鍵與無碰撞 ASCII 命名並搭配顯示對照表，同時修正飽和模型（`df = 0`）APA 敘述、觀察路徑多群組恆等性序列與 `doNotRun` 預覽一致性。
+
+---
+
+## 一鍵控制變項（Control Variables / Covariates）
 
 只要將人口統計或背景變項（如 `Age`、`Edu`、中文類別如 `教育程度`）拖入左側 **`Control Variables (Covariates)`** 欄位，其餘**全部自動完成**：
 - **自動控制路徑**：一鍵將控制變項加入所有內生變項（中介與依變項 `All Endogenous`，預設），或切換為僅控制最終依變項（`Final Outcomes Only`）。
-- **類別變項自動虛擬編碼（Dummy Coding）**：支援 2–10 類之文字／類別變項（含中文名稱與類別），自動以首類為參照組建立 0/1 虛擬變項，並於報表與圖中顯示易讀標籤（例如 `Edu (Master vs Bachelor)`）。
-- **自動與外生潛在因素共變**：預設開啟 `Allow Controls to Covary with Exogenous Latents`（保留 `lavaan` 的 `fixed.x = TRUE` 特性，不強制常態假設；WLSMV 次序模式會自動省略）。
+- **類別變項自動虛擬編碼（Dummy Coding）**：支援 2–10 類之文字／類別變項（含中文名稱與類別），自動以首類為參照組建立 0/1 虛擬變項，並於報表、殘差表、MI 表與路徑圖中顯示易讀標籤（例如 `Edu (Master vs Bachelor)`）。
+- **自動與外生潛在因素共變**：預設開啟 `Allow Controls to Covary with Exogenous Latents`（保留 `lavaan` 的 `fixed.x = TRUE` 特性，不強制常態假設；WLSMV 次序模式會自動省略），且若控制變項與焦點預測／中介／調節變項重複會自動防護跳過並提示。
 - **乾淨的報表與路徑圖**：
-  - 迴歸係數表新增 **`Path Type`** 欄位，依 `Focal → Moderation → Control` 順序排列。
+  - 迴歸係數表提供 **`Path Type`** 欄位，依 `Focal → Moderation → Control` 順序排列。
   - **AMOS 路徑圖**預設隱藏控制變項箭頭避免雜亂（頁尾標註 `Controls (hidden): ...`），可隨時勾選 **`Show Control Variable Paths in Diagram`** 一鍵展開。
   - **自動中介追蹤、Hayes IMM 調節中介與 APA 7th 摘要**皆自動將控制變項與核心假設路徑區分開來，摘要會自動補上 *"All structural paths were estimated while controlling for ..."*。
 
 ---
 
-## 核心使用者體驗亮點（v1.2.0 – v1.3.2）
+## 核心使用者體驗亮點（v1.2.0 – v1.4.0）
 
 1. **借鏡 `pathj` 的零打字拖拉建模（Zero-Typing Drag & Drop）**
-   - 定義好 **Latent Variables**（及選填的 **Observed SEM Variables**）後，右側 **Structural Paths (`Outcome ← Predictors`)**、**Moderation (`X → Y by W`)** 與 **Covariances (`Select Pairs`)** 自動帶出所有因素與變項，直接拖拉或點選 `→` 即可，免手動打字。
-2. **「無腦一步驟」調節效果分析（One-Step Moderation）**
-   - 在 3 欄式表格直接拖入 **`Predictor (X)`**、**`Outcome (Y)`**、**`Moderated by (W)`**，自動完成平均數中心化、雙重平均中心化配對乘積指標（Lin et al., 2010；Marsh et al., 2004）或合成交互項、二元類別 0/1 編碼、**Simple Slopes 條件斜率表**、**Hayes (2015) IMM 調節中介指數** 與純 R 交互作用圖。
+   - 定義好 **Latent Variables**（及選填的 **Observed Variables**）後，右側 **1. Structural Paths (`Outcome ← Predictors`)**、**2. One-Step Mediation (`X → M → Y`)**、**3. One-Step Moderation (`X → Y by W`)** 與 **4. Covariances (`Select Pairs`)** 自動帶出所有因素與變項，直接拖拉或點選 `→` 即可，免手動打字。
+2. **「無腦一步驟」中介與調節分析（One-Step Mediation & Moderation）**
+   - **中介**：拖入 `X`、`M`（支援平行多個）、`Y`，自動建立路徑、平行殘差共變 `M1 ~~ M2`、1-click Bootstrap、Specific/Total Indirect、`% Mediated` 與 Zhao et al. (2010) 分類。
+   - **調節**：拖入 `X`、`Y`、`W`，自動完成平均數中心化、雙重平均中心化配對乘積指標（Lin et al., 2010；Marsh et al., 2004）或合成交互項、二元類別 0/1 編碼、**Simple Slopes 條件斜率表**、**Hayes (2015) IMM 調節中介指數** 與純 R 交互作用圖。
 3. **修復 4 個以上潛在變項無法往下捲動（macOS）**
-   - 將 `factors` 清單高度調整為緊湊且可捲動的 `large`（221px），並透過 `jamovi/js/amossem.events.js` 覆寫 jamovi macOS `.mac-scroll-fix` 捲動鎖定問題，常駐捲軸並於新增因素時自動捲動對焦。
+   - 保留緊湊且可捲動的清單高度，並透過 `jamovi/js/amossem.events.js` 覆寫 jamovi macOS `.mac-scroll-fix` 捲動鎖定問題，常駐捲軸並於新增項目時自動捲動對焦。
 
 ---
 
-## 對標評測：IBM SPSS AMOS vs `jmv::cfa` vs `pathj` / `SEMLj` vs `AmosSEM v1.3.2`
+## 對標評測：IBM SPSS AMOS vs `jmv::cfa` vs `pathj` / `SEMLj` vs `AmosSEM v1.4.0`
 
-| 功能維度 | IBM SPSS AMOS | jamovi `jmv::cfa` | `pathj` / `SEMLj` | **AmosSEM v1.3.2** |
+| 功能維度 | IBM SPSS AMOS | jamovi `jmv::cfa` | `pathj` / `SEMLj` | **AmosSEM v1.4.0** |
 | :--- | :---: | :---: | :---: | :---: |
+| 一步驟中介分析（`X → M → Y`） | 手動拉線＋寫估計式 | ❌ | ⚠️ 需手動拉兩段並寫語法 | ✅ **拖拉 `X, M(多), Y` 一步自動完成**（含平行 `M1 ~~ M2`＋1-click Bootstrap＋Zhao 分類） |
 | 一鍵控制變項（Covariates） | 手動拉箭頭 | ❌ | 手動逐條設定 | ✅ **拖入一欄自動套用**（含自動虛擬編碼＋圖表一鍵隱藏） |
-| 路徑建構操作 | 畫布拖拉 | 表單（僅 CFA） | 拖拉 `Supplier` | ✅ **借鏡 `pathj` 零打字拖拉**（含 4+ 因素捲動修復） |
-| 調節變項設定（Moderation） | 手動建交互項 | ❌ | ⚠️ 需懂統計手擺 `X, W, X:W` | ✅ **拖拉 `X, Y, W` 一步自動完成**（含二元調節） |
+| 路徑建構操作 | 畫布拖拉 | 表單（僅 CFA） | 拖拉 `Supplier` | ✅ **借鏡 `pathj` 零打字拖拉**（潛在與觀察變項即時同步） |
+| 調節變項設定（Moderation） | 手動建交互項 | ❌ | ⚠️ 需懂統計手擺 `X, W, X:W` | ✅ **拖拉 `X, Y, W` 一步自動完成**（含二元調節與 CJK 支援） |
 | 簡單斜率圖 + 調節中介 IMM | ❌ 需外掛/手算 | ❌ | ⚠️ 依賴額外套件或語法 | ✅ **純 R 內建**（Simple Slopes + Hayes IMM + 互動圖） |
 | 估計法（MLR / MLM / WLSMV / DWLS） | ⚠️ 缺 WLSMV/MLR | ❌ 固定 ML | ✅ | ✅（7 種估計法 + `treatOrdered` + 自動匹配 SE） |
-| 中介效果 + Bootstrap 信賴區間 | ✅（BCa） | ❌ | ✅ | ✅（自動追蹤中介路徑 + **Zhao et al. 2010 自動分類**） |
 | 信效度（α / CR / AVE / FL / HTMT） | ❌ 需外掛 | ❌ | ✅（需 `semTools`） | ✅ **純 R 零額外依賴**（自動排除 `Mod_*` 合成項） |
 | Mardia 多變量常態 + Mahalanobis `d²` | ✅ 經典強項 | ❌ | ⚠️ 無 Mahalanobis `p1/p2` | ✅ **完整 AMOS 風格**（含 `p1` 與次序統計量 `p2`） |
-| 多群組恆等性檢定 | ✅ | ❌ | ✅（4 層） | ✅ **5 層巢狀檢定**（Configural → Strict → **Structural**） |
-| AMOS 風格路徑圖 | ✅（需手動排版） | ⚠️ 無係數 | ⚠️ 需 `semPlot` | ✅ **純 R `grid`**（弧線避讓、`e/d`、`R²`、控制項切換） |
-| APA 7th 結果摘要草稿 | ❌ | ❌ | ❌ | ✅ **自動產生 HTML 草稿**（含控制變項、中介與調節） |
+| 多群組恆等性檢定 | ✅ | ❌ | ✅（4 層） | ✅ **潛在 5 層 + 觀察路徑 4 層自動切換** |
+| AMOS 風格路徑圖 | ✅（需手動排版） | ⚠️ 無係數 | ⚠️ 需 `semPlot` | ✅ **純 R `grid`**（中介三角形排版、跨層弧線避讓、`e/d`、`R²`、控制項切換） |
+| APA 7th 結果摘要草稿 | ❌ | ❌ | ❌ | ✅ **自動產生 HTML 草稿**（區分路徑/CFA/SEM、飽和模型、中介、調節與 IMM） |
 
 ---
 
@@ -77,7 +88,7 @@ source("build_module.R")
 
 ## 內建範例資料集（`data/amos_demo.csv`）
 
-300 筆模擬組織調查資料（18 欄），可直接測試 **4 個潛在因素、捲動、控制變項、調節、調節中介與離群值**：
+300 筆模擬組織調查資料（18 欄），可直接測試 **4 個潛在因素、一步驟中介、控制變項、調節、調節中介與離群值**：
 - 分組 / 類別調節變項：`Group`（`Branch_A` 150 筆 / `Branch_B` 150 筆）
 - 示範控制變項（Covariates）：
   - `Age`（連續變項，23–58 歲）
@@ -88,26 +99,27 @@ source("build_module.R")
   - `Performance`（工作績效）：`p1` ~ `p4`
   - `Autonomy`（工作自主性，調節變項）：`w1` ~ `w3`
 - 內建結構關係：
+  - 中介效果：`Support → Engagement → Performance`
   - 直接調節：`Autonomy` 正向調節 `Support → Performance`
   - 第一階段調節中介：`Support → Engagement → Performance`（`Support → Engagement` 受 `Autonomy` 調節）
   - 2 筆離群值：第 43 列、第 218 列（可用於測試 Mahalanobis `d²` 偵測）
 
 ---
 
-## 快速操作範例（零打字＋一鍵控制變項！）
+## 快速操作範例（零打字＋一步驟中介／調節＋一鍵控制變項！）
 
 1. 開啟 `data/amos_demo.csv`。
-2. 在 **Latent Variables** 建立 `Support`、`Engagement`、`Performance`、`Autonomy`，拖入對應題項（`s1–s4`、`e1–e4`、`p1–p4`、`w1–w3`）。
-3. 展開 **Structural Paths (`→`)**，在 **Outcome: Engagement ←** 拖入 `Support`，在 **Outcome: Performance ←** 拖入 `Engagement` 與 `Support`。
+2. 在 **Latent Variables** 建立 `Support`、`Engagement`、`Performance`、`Autonomy`，拖入對應題項（`s1–s4`、`e1–e4`、`p1–p4`、`w1–w3`）；若做純觀察變項路徑分析，則直接將欄位拖進 **Observed Variables**。
+3. 展開 **2. One-Step Mediation (`X → M → Y`)**，按 **`+ Add Mediation`**，在 3 欄表格拖入 `Support` ｜ `Engagement` ｜ `Performance`（可勾選 **`Use Bootstrap CI for Mediation`**）。
 4. 把 `Age` 與 `Edu` 拖進 **`Control Variables (Covariates)`** — 系統立刻自動控制 `Engagement` 與 `Performance`（含 `Edu` 自動虛擬編碼及與 `Support` 的共變關係）。
-5. 展開 **Moderation (`X → Y by W`)**，按 **Add Moderation**，在 3 欄表格拖入 `Support` ｜ `Performance` ｜ `Autonomy`。
-6. 右側立即輸出：標示 **`Path Type`**（`Focal` / `Moderation` / `Control`）的迴歸表、乾淨的 AMOS 路徑圖（可勾選 **`Show Control Variable Paths in Diagram`** 切換顯示）、Simple Slopes 表與交互作用圖、Hayes IMM 調節中介、信效度與 APA 7th 草稿。
+5. 展開 **3. One-Step Moderation (`X → Y by W`)**，按 **`+ Add Moderation`**，在 3 欄表格拖入 `Support` ｜ `Engagement` ｜ `Autonomy`。
+6. 右側立即輸出：中介效果表（Specific / Total Indirect、`% Mediated`、Zhao et al. 2010 分類）、標示 **`Path Type`**（`Focal` / `Moderation` / `Control`）的迴歸表、經典三角形排版的 AMOS 路徑圖、Simple Slopes 表與交互作用圖、Hayes IMM 調節中介、信效度與 APA 7th 草稿。
 
 ---
 
 ## 執行自動化測試
 
-GitHub Actions CI（[`.github/workflows/r-check.yml`](.github/workflows/r-check.yml)）會於每次 push 自動執行 YAML 語法檢查、靜態一致性檢查、`NAMESPACE` 匯出驗證與 **9 項完整 `lavaan` 測試**：
+GitHub Actions CI（[`.github/workflows/r-check.yml`](.github/workflows/r-check.yml)）會於每次 push 自動執行 YAML 語法檢查、靜態一致性檢查、Node.js 前端 `jus: '3.0'` 事件測試、`NAMESPACE` 匯出驗證與完整 `lavaan` + `jmvcore` 整合測試：
 
 ```r
 source("tests/test_amossem.R")

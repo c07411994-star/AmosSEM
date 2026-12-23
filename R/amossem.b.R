@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM: Main jamovi Analysis Implementation (R6 Class) — v1.3.2
+# AmosSEM: Main jamovi Analysis Implementation (R6 Class) — v1.4.0
 # ==============================================================================
 
 amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
@@ -23,6 +23,10 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 tbl <- self$results[[tbl_name]]
                 set_super(tbl, "std_ci_lower", std_ci_title)
                 set_super(tbl, "std_ci_upper", std_ci_title)
+            }
+            if ((is.null(self$options$mediations) || length(self$options$mediations) == 0L) &&
+                (is.null(self$options$definedParams) || length(self$options$definedParams) == 0L)) {
+                self$results$indirectTable$setVisible(FALSE)
             }
             if (is.null(self$options$moderations) || length(self$options$moderations) == 0L) {
                 self$results$simpleSlopesTable$setVisible(FALSE)
@@ -144,6 +148,108 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
             merged
         },
 
+        .preparePipeline = function(df_raw, opts, merged_paths, merged_covs, has_group, group_var, n_groups, group_labels = character(0)) {
+            notes <- character(0)
+
+            # 1. One-Step Mediation Preparation (X -> M -> Y, parallel M1 ~~ M2, binary X coding)
+            med_prep <- amos_prepare_mediation(
+                data            = df_raw,
+                factors         = opts$factors,
+                paths           = merged_paths,
+                covariances     = merged_covs,
+                mediations      = opts$mediations,
+                include_direct  = isTRUE(opts$medDirect),
+                covary_parallel = TRUE,
+                treat_ordered   = isTRUE(opts$treatOrdered)
+            )
+            if (length(med_prep$notes) > 0L) {
+                notes <- c(notes, med_prep$notes)
+            }
+
+            # 2. One-Step Zero-Jargon Moderation Preparation (auto-centering, product indicators, dummy coding)
+            mod_prep <- amos_prepare_moderation(
+                data        = med_prep$data,
+                factors     = opts$factors,
+                paths       = med_prep$paths,
+                moderations = opts$moderations,
+                mod_method  = opts$modMethod,
+                center      = isTRUE(opts$modCentering)
+            )
+            if (length(mod_prep$notes) > 0L) {
+                notes <- c(notes, mod_prep$notes)
+            }
+
+            # Guard if same variable is used simultaneously for multi-group AND as moderator
+            if (has_group && length(mod_prep$mod_ws) > 0L && (group_var %in% mod_prep$mod_ws)) {
+                notes <- c(notes, paste0(
+                    "Variable '", group_var, "' is set as both Grouping Variable and Moderator. ",
+                    "Remove it from Grouping Variable when testing it as a single-group moderator."
+                ))
+                has_group <- FALSE
+                n_groups <- 1L
+                group_labels <- character(0)
+            }
+
+            # Collect mediation & moderation variables so controls never overlap focal roles
+            med_vars_used <- character(0)
+            if (length(med_prep$med_specs) > 0L) {
+                for (sp in med_prep$med_specs) {
+                    med_vars_used <- c(med_vars_used, sp$x, sp$mediators, sp$y)
+                }
+            }
+            exclude_ctrl_vars <- unique(c(mod_prep$mod_ws, med_vars_used))
+
+            # 3. One-Click Control Variables Preparation (auto dummy coding, path injection, exog latent covariances)
+            ctrl_prep <- amos_prepare_controls(
+                data           = mod_prep$data,
+                factors        = mod_prep$factors,
+                paths          = mod_prep$paths,
+                covariances    = med_prep$covariances,
+                control_vars   = opts$controlVars,
+                control_target = opts$controlTarget,
+                covary_exog    = isTRUE(opts$controlCovaryExog),
+                group_var      = if (has_group) group_var else NULL,
+                treat_ordered  = isTRUE(opts$treatOrdered),
+                exclude_vars   = exclude_ctrl_vars
+            )
+            if (length(ctrl_prep$notes) > 0L) {
+                notes <- c(notes, ctrl_prep$notes)
+            }
+
+            # Exclude pure moderators W (unless explicitly named as a focal mediation predictor)
+            # from automatic mediation path tracing and 2nd-stage IMM upstream scanning
+            pure_mod_ws <- setdiff(mod_prep$mod_ws, med_prep$focal_predictors)
+
+            # 4. Build lavaan syntax from prepared inputs
+            built <- amos_build_model(
+                factors         = mod_prep$factors,
+                paths           = ctrl_prep$paths,
+                covariances     = ctrl_prep$covariances,
+                definedParams   = opts$definedParams,
+                customSyntax    = opts$customSyntax,
+                autoIndirect    = isTRUE(opts$autoIndirect),
+                n_groups        = n_groups,
+                control_vars    = ctrl_prep$ctrl_cols,
+                exclude_sources = pure_mod_ws
+            )
+
+            all_display_map <- c(ctrl_prep$ctrl_display_map, mod_prep$mod_display_map)
+
+            list(
+                df              = ctrl_prep$data,
+                med_prep        = med_prep,
+                mod_prep        = mod_prep,
+                ctrl_prep       = ctrl_prep,
+                built           = built,
+                all_display_map = all_display_map,
+                pure_mod_ws     = pure_mod_ws,
+                has_group       = has_group,
+                n_groups        = n_groups,
+                group_labels    = group_labels,
+                notes           = unique(notes)
+            )
+        },
+
         .run = function() {
             opts <- self$options
             data <- self$data
@@ -185,47 +291,30 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
             merged_paths <- private$.mergePaths(model_vars, opts$structuralModels, opts$paths)
             merged_covs  <- private$.mergeCovs(opts$covPairs, opts$covariances)
 
-            # Record original observed variables BEFORE moderation adds synthetic product columns
-            raw_path_vars <- if (length(merged_paths) > 0L) {
-                unlist(lapply(merged_paths, function(p) c(p$from, p$to)), use.names = FALSE)
-            } else character(0)
-            raw_cov_vars <- if (length(merged_covs) > 0L) {
-                unlist(lapply(merged_covs, function(c0) c(c0$var1, c0$var2)), use.names = FALSE)
-            } else character(0)
-            orig_obs_vars <- unique(setdiff(c(orig_indicators, obs_vars_opt, raw_path_vars, raw_cov_vars), active_latents))
+            # Prepare base data frame & preserve groupVar as factor
+            df_raw <- as.data.frame(data)
+            if (has_group && group_var %in% names(df_raw)) {
+                df_raw[[group_var]] <- as.factor(df_raw[[group_var]])
+            }
 
-            # Manual run / pause gate while editing complex models
+            # Manual run / pause gate while editing complex models (uses identical pipeline for syntax preview)
             if (isTRUE(opts$doNotRun)) {
                 if (isTRUE(opts$showSyntax)) {
-                    df_prev <- as.data.frame(data)
-                    if (has_group && group_var %in% names(df_prev)) {
-                        df_prev[[group_var]] <- as.factor(df_prev[[group_var]])
-                    }
-                    ctrl_prev <- amos_prepare_controls(
-                        data           = df_prev,
-                        factors        = opts$factors,
-                        paths          = merged_paths,
-                        covariances    = merged_covs,
-                        control_vars   = opts$controlVars,
-                        control_target = opts$controlTarget,
-                        covary_exog    = isTRUE(opts$controlCovaryExog),
-                        group_var      = if (has_group) group_var else NULL,
-                        treat_ordered  = isTRUE(opts$treatOrdered)
-                    )
-                    preview <- amos_build_model(
-                        factors       = opts$factors,
-                        paths         = ctrl_prev$paths,
-                        covariances   = ctrl_prev$covariances,
-                        definedParams = opts$definedParams,
-                        customSyntax  = opts$customSyntax,
-                        autoIndirect  = isTRUE(opts$autoIndirect),
-                        n_groups      = n_groups,
-                        control_vars  = ctrl_prev$ctrl_cols
+                    pipe_prev <- private$.preparePipeline(
+                        df_raw       = df_raw,
+                        opts         = opts,
+                        merged_paths = merged_paths,
+                        merged_covs  = merged_covs,
+                        has_group    = has_group,
+                        group_var    = group_var,
+                        n_groups     = n_groups,
+                        group_labels = group_labels
                     )
                     self$results$syntaxOutput$setContent(
-                        if (preview$has_model) preview$syntax else "# No model specified yet."
+                        if (pipe_prev$built$has_model) pipe_prev$built$syntax else "# No model specified yet."
                     )
                 }
+                self$results$indirectTable$setVisible(FALSE)
                 self$results$simpleSlopesTable$setVisible(FALSE)
                 self$results$modMedTable$setVisible(FALSE)
                 self$results$modPlot$setVisible(FALSE)
@@ -233,75 +322,54 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                     "AmosSEM — Editing Paused (Auto-Run Deferred)",
                     paste0(
                         "<p style='margin:0;'>Estimation is paused while <b>Pause auto-run while editing model</b> is checked. ",
-                        "Finish dragging latent indicators, structural paths, control variables, or moderations, then uncheck it to estimate the model.</p>"
+                        "Finish dragging latent indicators, structural paths, mediations, moderations, or control variables, then uncheck it to estimate the model.</p>"
                     ),
                     tone = "info"
                 ))
                 return()
             }
 
-            # Prepare base data frame & preserve groupVar as factor
-            df_raw <- as.data.frame(data)
-            if (has_group && group_var %in% names(df_raw)) {
-                df_raw[[group_var]] <- as.factor(df_raw[[group_var]])
-            }
-
-            # Run One-Step Zero-Jargon Moderation Preparation (auto-centering, product indicators, dummy coding)
-            notes <- character(0)
-            mod_prep <- amos_prepare_moderation(
-                data        = df_raw,
-                factors     = opts$factors,
-                paths       = merged_paths,
-                moderations = opts$moderations,
-                mod_method  = opts$modMethod,
-                center      = isTRUE(opts$modCentering)
+            # Execute unified preparation pipeline: mediation -> moderation -> controls -> model builder
+            pipe <- private$.preparePipeline(
+                df_raw       = df_raw,
+                opts         = opts,
+                merged_paths = merged_paths,
+                merged_covs  = merged_covs,
+                has_group    = has_group,
+                group_var    = group_var,
+                n_groups     = n_groups,
+                group_labels = group_labels
             )
-            df <- mod_prep$data
-            if (length(mod_prep$notes) > 0L) {
-                notes <- c(notes, mod_prep$notes)
-            }
+            df              <- pipe$df
+            med_prep        <- pipe$med_prep
+            mod_prep        <- pipe$mod_prep
+            ctrl_prep       <- pipe$ctrl_prep
+            built           <- pipe$built
+            all_display_map <- pipe$all_display_map
+            pure_mod_ws     <- pipe$pure_mod_ws
+            has_group       <- pipe$has_group
+            n_groups        <- pipe$n_groups
+            group_labels    <- pipe$group_labels
+            notes           <- pipe$notes
 
-            # Warn if same variable is used simultaneously for multi-group AND as moderator
-            if (has_group && length(mod_prep$mod_specs) > 0L) {
-                mod_ws <- vapply(mod_prep$mod_specs, function(s) s$w, character(1))
-                if (group_var %in% mod_ws) {
-                    notes <- c(notes, paste0(
-                        "Variable '", group_var, "' is set as both Grouping Variable and Moderator. ",
-                        "Remove it from Grouping Variable when testing it as a single-group moderator."
-                    ))
-                    has_group <- FALSE
-                    n_groups <- 1L
-                }
-            }
-
-            # Run One-Click Control Variables Preparation (auto dummy coding, path injection, exog latent covariances)
-            ctrl_prep <- amos_prepare_controls(
-                data           = df,
-                factors        = mod_prep$factors,
-                paths          = mod_prep$paths,
-                covariances    = merged_covs,
-                control_vars   = opts$controlVars,
-                control_target = opts$controlTarget,
-                covary_exog    = isTRUE(opts$controlCovaryExog),
-                group_var      = if (has_group) group_var else NULL,
-                treat_ordered  = isTRUE(opts$treatOrdered)
-            )
-            df <- ctrl_prep$data
-            if (length(ctrl_prep$notes) > 0L) {
-                notes <- c(notes, ctrl_prep$notes)
-            }
-
-            # Build lavaan syntax from prepared inputs
-            built <- amos_build_model(
-                factors       = mod_prep$factors,
-                paths         = ctrl_prep$paths,
-                covariances   = ctrl_prep$covariances,
-                definedParams = opts$definedParams,
-                customSyntax  = opts$customSyntax,
-                autoIndirect  = isTRUE(opts$autoIndirect),
-                n_groups      = n_groups,
-                control_vars  = ctrl_prep$ctrl_cols
-            )
+            # Collect original observed variables AFTER mediation/moderation prep (including observed vars
+            # referenced directly in mediations or moderations, excluding synthetic product/dummy columns)
+            raw_path_vars <- if (length(merged_paths) > 0L) {
+                unlist(lapply(merged_paths, function(p) c(p$from, p$to)), use.names = FALSE)
+            } else character(0)
+            raw_cov_vars <- if (length(merged_covs) > 0L) {
+                unlist(lapply(merged_covs, function(c0) c(c0$var1, c0$var2)), use.names = FALSE)
+            } else character(0)
+            raw_med_vars <- if (length(med_prep$med_specs) > 0L) {
+                unlist(lapply(med_prep$med_specs, function(sp) c(sp$x, sp$mediators, sp$y)), use.names = FALSE)
+            } else character(0)
+            raw_mod_vars <- if (length(mod_prep$mod_specs) > 0L) {
+                unlist(lapply(mod_prep$mod_specs, function(sp) c(sp$x, sp$y, sp$w)), use.names = FALSE)
+            } else character(0)
+            orig_obs_vars <- unique(setdiff(
+                c(orig_indicators, obs_vars_opt, raw_path_vars, raw_cov_vars, raw_med_vars, raw_mod_vars),
+                c(active_latents, if (has_group) group_var else character(0))
+            ))
 
             if (isTRUE(opts$showSyntax)) {
                 self$results$syntaxOutput$setContent(
@@ -310,19 +378,20 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
             }
 
             if (!built$has_model) {
+                self$results$indirectTable$setVisible(FALSE)
                 self$results$simpleSlopesTable$setVisible(FALSE)
                 self$results$modMedTable$setVisible(FALSE)
                 self$results$modPlot$setVisible(FALSE)
                 self$results$modelInfo$setContent(private$.formatHtmlNotice(
-                    "AmosSEM — Quick Start",
+                    "AmosSEM v1.4.0 — Quick Start",
                     paste0(
                         "<p style='margin:0;'>Build your model with zero-typing drag-and-drop on the left panel:</p>",
                         "<ul style='margin:6px 0 0 18px; padding:0;'>",
-                        "<li><b>Path Analysis (Observed Variables)</b>: Drag variables into <b>Observed Variables</b>, then drag predictors in <b>1. Structural Paths (&rarr;)</b>.</li>",
-                        "<li><b>Latent SEM / CFA</b>: Drag indicators into <b>Latent Variables</b> (scroll smoothly for 4+ factors), then set paths in <b>1. Structural Paths (&rarr;)</b>.</li>",
-                        "<li><b>Control Variables (Covariates)</b>: Drag demographic/control variables once — automatically controls structural paths &amp; dummy-codes categories!</li>",
-                        "<li><b>2. Moderation (X &rarr; Y by W)</b>: Drag X, Y, and W — auto-centers &amp; creates X&times;W + Simple Slopes!</li>",
-                        "<li><b>3. Covariances (&harr;)</b>: Select 2 items and click &rarr; to add error or factor covariances.</li>",
+                        "<li><b>Path Analysis (Observed Variables)</b>: Drag single-item variables into <b>Observed Variables</b>, then build paths in <b>1. Structural Paths (&rarr;)</b> or <b>2. One-Step Mediation</b>.</li>",
+                        "<li><b>Latent SEM / CFA</b>: Drag scale items into <b>Latent Variables</b> (smooth scrolling for 4+ factors), then define structural paths, mediations, or moderations.</li>",
+                        "<li><b>2. One-Step Mediation (X &rarr; M &rarr; Y)</b>: Drag X, M (1 or more for parallel mediation with auto M1 &harr; M2), and Y — auto-computes Indirect/Direct/Total effects, % Mediated, Zhao et al. (2010), &amp; 1-click Bootstrap!</li>",
+                        "<li><b>3. One-Step Moderation (X &rarr; Y by W)</b>: Drag X, Y, and W — auto-centers &amp; creates X&times;W + Simple Slopes + Hayes IMM!</li>",
+                        "<li><b>Control Variables (Covariates)</b>: Drag demographic/control variables once — auto-applies to endogenous variables &amp; dummy-codes categories.</li>",
                         "</ul>"
                     ),
                     tone = "info"
@@ -330,21 +399,53 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 return()
             }
 
-            # Coerce non-numeric observed model columns safely (never touching groupVar)
+            # Coerce non-numeric observed model columns safely (never touching groupVar).
+            # In ordinal/WLSMV mode, leave endogenous observed indicators/outcomes as ordered factors
+            # while still coercing exogenous observed predictors cleanly.
             treat_ordered <- isTRUE(opts$treatOrdered)
             obs_vars <- built$all_observed
             obs_present <- obs_vars[obs_vars %in% names(df)]
             orig_obs_present <- orig_obs_vars[orig_obs_vars %in% names(df_raw)]
+            endo_obs_set <- unique(c(built$observed_indicators, built$edges$to))
 
-            if (!treat_ordered) {
-                for (vn in obs_present) {
-                    if (has_group && identical(vn, group_var)) next
-                    if (!is.numeric(df[[vn]])) {
-                        df[[vn]] <- if (requireNamespace("jmvcore", quietly = TRUE)) {
-                            jmvcore::toNumeric(df[[vn]])
-                        } else {
-                            suppressWarnings(as.numeric(df[[vn]]))
-                        }
+            for (vn in obs_present) {
+                if (has_group && identical(vn, group_var)) next
+                if (is.numeric(df[[vn]])) next
+                if (treat_ordered && (vn %in% endo_obs_set)) next
+
+                raw_col <- df[[vn]]
+                if (is.ordered(raw_col)) {
+                    df[[vn]] <- if (requireNamespace("jmvcore", quietly = TRUE)) {
+                        jmvcore::toNumeric(raw_col)
+                    } else {
+                        suppressWarnings(as.numeric(raw_col))
+                    }
+                } else if (is.factor(raw_col) || is.character(raw_col) || is.logical(raw_col)) {
+                    lvls <- if (is.factor(raw_col)) {
+                        levels(droplevels(raw_col))
+                    } else {
+                        sort(unique(as.character(raw_col[!is.na(raw_col)])))
+                    }
+                    if (length(lvls) == 2L) {
+                        df[[vn]] <- ifelse(is.na(raw_col), NA_real_, ifelse(as.character(raw_col) == lvls[2L], 1.0, 0.0))
+                        notes <- c(notes, paste0(
+                            "Binary observed variable '", vn, "' auto-coded as 0 = ", lvls[1L], ", 1 = ", lvls[2L], "."
+                        ))
+                    } else if (length(lvls) > 2L) {
+                        df[[vn]] <- as.numeric(factor(as.character(raw_col), levels = lvls))
+                        notes <- c(notes, paste0(
+                            "Observed variable '", vn, "' has ", length(lvls),
+                            " unordered categories (numeric level coding applied). For categorical covariates, drag '",
+                            vn, "' into Control Variables for automatic dummy coding."
+                        ))
+                    } else {
+                        df[[vn]] <- suppressWarnings(as.numeric(raw_col))
+                    }
+                } else {
+                    df[[vn]] <- if (requireNamespace("jmvcore", quietly = TRUE)) {
+                        jmvcore::toNumeric(raw_col)
+                    } else {
+                        suppressWarnings(as.numeric(raw_col))
                     }
                 }
             }
@@ -369,6 +470,13 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
             }
 
             se_opt <- opts$seType
+            if (isTRUE(opts$medBootstrap) && !identical(se_opt, "bootstrap")) {
+                se_opt <- "bootstrap"
+                notes <- c(notes, paste0(
+                    "Mediation bootstrap enabled (B = ", opts$bootSamples, ", ",
+                    opts$bootCiType, " ", opts$ciLevel, "% CI)."
+                ))
+            }
             if (identical(se_opt, "bootstrap")) {
                 if (identical(estimator, "WLSMV")) {
                     notes <- c(notes, "Bootstrap SE requested with WLSMV; using DWLS for bootstrap compatibility.")
@@ -445,7 +553,13 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 NULL
             })
 
-            if (is.null(fit)) return()
+            if (is.null(fit)) {
+                self$results$indirectTable$setVisible(FALSE)
+                self$results$simpleSlopesTable$setVisible(FALSE)
+                self$results$modMedTable$setVisible(FALSE)
+                self$results$modPlot$setVisible(FALSE)
+                return()
+            }
 
             # --- Extract parameter estimates + standardized CIs safely ---
             converged <- isTRUE(lavaan::lavInspect(fit, "converged"))
@@ -454,6 +568,14 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
             n_par <- tryCatch(lavaan::lavInspect(fit, "npar"), error = function(e) NA)
             fm <- tryCatch(lavaan::fitMeasures(fit), error = function(e) numeric(0))
             df_model <- private$.safeFitVal(fm, c("df.scaled", "df"))
+            is_saturated <- !is.na(df_model) && as.integer(round(df_model)) == 0L
+
+            mod_int_names_all <- if (length(mod_prep$mod_specs) > 0L) {
+                unique(vapply(mod_prep$mod_specs, function(s) s$int_name, character(1)))
+            } else character(0)
+            real_latents <- setdiff(names(built$latents), mod_int_names_all)
+            has_latents <- length(real_latents) > 0L
+            has_regressions <- nrow(built$edges) > 0L
 
             pe_raw <- lavaan::parameterEstimates(
                 fit,
@@ -495,10 +617,14 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
             }
 
             if (has_group && isTRUE(opts$autoIndirect)) {
-                notes <- c(notes, paste0(
-                    "Automatic mediation path labeling is disabled in multi-group mode to avoid ",
-                    "unintended cross-group equality constraints. Use Custom Defined Parameters for group-specific indirect effects."
-                ))
+                has_med_chains <- length(med_prep$med_specs) > 0L ||
+                    length(amos_find_mediation_paths(built$edges, exclude_sources = unique(c(ctrl_prep$ctrl_cols, pure_mod_ws)))) > 0L
+                if (has_med_chains) {
+                    notes <- c(notes, paste0(
+                        "Automatic mediation path labeling is disabled in multi-group mode to avoid ",
+                        "unintended cross-group equality constraints. Use Custom Defined Parameters for group-specific indirect effects."
+                    ))
+                }
             }
 
             status_text <- if (converged) {
@@ -518,26 +644,61 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 se_opt
             }
 
+            model_type_lbl <- if (!has_latents) {
+                "Path Analysis (Observed Variables)"
+            } else if (!has_regressions) {
+                "Confirmatory Factor Analysis (CFA)"
+            } else {
+                "Structural Equation Model (SEM)"
+            }
+
+            active_tags <- character(0)
+            if (length(med_prep$med_specs) > 0L) {
+                med_descs <- vapply(med_prep$med_specs, function(sp) {
+                    paste0(sp$x, " → ", paste(sp$mediators, collapse = "+"), " → ", sp$y)
+                }, character(1))
+                active_tags <- c(active_tags, paste0("<b>Mediations:</b> ", paste(med_descs, collapse = "; ")))
+            }
+            if (length(mod_prep$mod_specs) > 0L) {
+                mod_descs <- vapply(mod_prep$mod_specs, function(sp) {
+                    paste0(sp$x, " × ", sp$w, " → ", sp$y)
+                }, character(1))
+                active_tags <- c(active_tags, paste0("<b>Moderations:</b> ", paste(mod_descs, collapse = "; ")))
+            }
+            if (length(ctrl_prep$ctrl_orig) > 0L) {
+                active_tags <- c(active_tags, paste0("<b>Controls:</b> ", paste(ctrl_prep$ctrl_orig, collapse = ", ")))
+            }
+
             # --- 1. Notes for Model (AMOS Style Summary HTML) ---
             info_html <- paste0(
                 "<table style='border-collapse:collapse; width:100%; font-size:12.5px;'>",
                 "<tr><td style='padding:2px 8px 2px 0;'><b>Status:</b></td><td>", status_text, "</td>",
                 "<td style='padding:2px 8px 2px 16px;'><b>Sample Size (N):</b></td><td>", n_obs,
                 if (has_group) paste0(" (", n_groups, " groups)") else "", "</td></tr>",
+                "<tr><td style='padding:2px 8px 2px 0;'><b>Model Type:</b></td><td>", model_type_lbl, "</td>",
+                "<td style='padding:2px 8px 2px 16px;'><b>SE / CI:</b></td><td>", se_desc, "</td></tr>",
                 "<tr><td style='padding:2px 8px 2px 0;'><b>Estimator:</b></td><td>", estimator,
                 if (treat_ordered) " [ordered]" else "",
                 " (Missing: ", missing_opt, ")</td>",
-                "<td style='padding:2px 8px 2px 16px;'><b>SE / CI:</b></td><td>", se_desc, "</td></tr>",
-                "<tr><td style='padding:2px 8px 2px 0;'><b>Free Parameters:</b></td><td>", n_par, "</td>",
-                "<td style='padding:2px 8px 2px 16px;'><b>Degrees of Freedom:</b></td><td>",
-                if (!is.na(df_model)) as.integer(round(df_model)) else "NA", "</td></tr>",
+                "<td style='padding:2px 8px 2px 16px;'><b>Parameters / df:</b></td><td>",
+                n_par, " free  |  df = ",
+                if (!is.na(df_model)) as.integer(round(df_model)) else "NA",
+                if (is_saturated) " (saturated)" else "", "</td></tr>",
                 "</table>"
             )
+            if (length(active_tags) > 0L) {
+                info_html <- paste0(
+                    info_html,
+                    "<div style='margin-top:5px; font-size:12px; color:#1E3A8A;'>",
+                    paste(active_tags, collapse = " &nbsp;|&nbsp; "),
+                    "</div>"
+                )
+            }
             if (length(notes) > 0L) {
                 info_html <- paste0(
                     info_html,
                     "<ul style='margin:6px 0 0 18px; padding:0; color:#92400E;'>",
-                    paste0("<li>", notes, "</li>", collapse = ""),
+                    paste0("<li>", unique(notes), "</li>", collapse = ""),
                     "</ul>"
                 )
             }
@@ -593,10 +754,17 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                     aic = aic_val,
                     bic = bic_val
                 ))
-                self$results$fitTable$setNote(
-                    "fitGuide",
-                    "Conventional good-fit benchmarks: χ²/df < 3.0, CFI/TLI ≥ .95, RMSEA ≤ .06, SRMR ≤ .08, GFI/AGFI ≥ .90."
-                )
+                if (is_saturated) {
+                    self$results$fitTable$setNote(
+                        "fitGuide",
+                        "Model is just-identified (saturated; df = 0). Global fit indices are not testable; interpret path estimates and R²."
+                    )
+                } else {
+                    self$results$fitTable$setNote(
+                        "fitGuide",
+                        "Conventional good-fit benchmarks: χ²/df < 3.0, CFI/TLI ≥ .95, RMSEA ≤ .06, SRMR ≤ .08, GFI/AGFI ≥ .90."
+                    )
+                }
             }
 
             lav_group_labels <- tryCatch(lavaan::lavInspect(fit, "group.label"), error = function(e) character(0))
@@ -668,7 +836,7 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                     for (i in seq_len(nrow(ld))) {
                         self$results$loadingsTable$addRow(rowKey = i, values = list(
                             group = resolve_grp(ld$group[i]),
-                            latent = sub("^Mod_(.+)_x_(.+)$", "\\1 × \\2", ld$lhs[i]),
+                            latent = amos_format_var_display(ld$lhs[i], all_display_map),
                             indicator = ld$rhs[i],
                             est = ld$est[i],
                             se = ld$se[i],
@@ -686,12 +854,9 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 }
 
                 if (nrow(rg) > 0L) {
-                    mod_int_names <- if (length(mod_prep$mod_specs) > 0L) {
-                        vapply(mod_prep$mod_specs, function(s) s$int_name, character(1))
-                    } else character(0)
                     rg_roles <- ifelse(
                         rg$rhs %in% ctrl_prep$ctrl_cols, "Control",
-                        ifelse(rg$rhs %in% mod_int_names | grepl("^Mod_.+_x_.+$", rg$rhs), "Moderation", "Focal")
+                        ifelse(rg$rhs %in% mod_int_names_all | grepl("^Mod_(.+_x_.+|int_[0-9]+)$", rg$rhs), "Moderation", "Focal")
                     )
                     role_rank <- ifelse(rg_roles == "Focal", 1L, ifelse(rg_roles == "Moderation", 2L, 3L))
                     ord_idx <- order(rg$group, role_rank, seq_len(nrow(rg)))
@@ -700,7 +865,7 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                     for (i in seq_len(nrow(rg_ord))) {
                         self$results$regressionsTable$addRow(rowKey = i, values = list(
                             group = resolve_grp(rg_ord$group[i]),
-                            from = amos_format_var_display(rg_ord$rhs[i], ctrl_prep$ctrl_display_map),
+                            from = amos_format_var_display(rg_ord$rhs[i], all_display_map),
                             arrow = "→",
                             to = rg_ord$lhs[i],
                             role = roles_ord[i],
@@ -735,9 +900,9 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                     for (i in seq_len(nrow(cv))) {
                         self$results$covariancesTable$addRow(rowKey = i, values = list(
                             group = resolve_grp(cv$group[i]),
-                            var1 = amos_format_var_display(cv$lhs[i], ctrl_prep$ctrl_display_map),
+                            var1 = amos_format_var_display(cv$lhs[i], all_display_map),
                             arrow = "↔",
-                            var2 = amos_format_var_display(cv$rhs[i], ctrl_prep$ctrl_display_map),
+                            var2 = amos_format_var_display(cv$rhs[i], all_display_map),
                             est = cv$est[i],
                             se = cv$se[i],
                             z = cv$z[i],
@@ -762,7 +927,7 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                         }
                         self$results$variancesTable$addRow(rowKey = i, values = list(
                             group = resolve_grp(vr$group[i]),
-                            var = amos_format_var_display(vnm, ctrl_prep$ctrl_display_map),
+                            var = amos_format_var_display(vnm, all_display_map),
                             type = vtype,
                             est = vr$est[i],
                             se = vr$se[i],
@@ -771,38 +936,45 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                             std_all = vr$std.all[i]
                         ))
                     }
+                } else {
+                    self$results$variancesTable$setVisible(FALSE)
                 }
             }
 
             # --- 5. Squared Multiple Correlations (R^2) ---
             r2_raw <- tryCatch(lavaan::lavInspect(fit, "r2"), error = function(e) NULL)
             lat_set <- unique(pe_raw$lhs[pe_raw$op == "=~"])
-            if (isTRUE(opts$showR2) && !is.null(r2_raw)) {
+            if (isTRUE(opts$showR2)) {
                 row_k <- 0L
-                if (is.list(r2_raw)) {
-                    for (g_i in seq_along(r2_raw)) {
-                        vec <- r2_raw[[g_i]]
-                        g_lbl <- if (!is.null(names(r2_raw)[g_i])) names(r2_raw)[g_i] else resolve_grp(g_i)
-                        for (nm in names(vec)) {
+                if (!is.null(r2_raw)) {
+                    if (is.list(r2_raw)) {
+                        for (g_i in seq_along(r2_raw)) {
+                            vec <- r2_raw[[g_i]]
+                            g_lbl <- if (!is.null(names(r2_raw)[g_i])) names(r2_raw)[g_i] else resolve_grp(g_i)
+                            for (nm in names(vec)) {
+                                row_k <- row_k + 1L
+                                self$results$r2Table$addRow(rowKey = row_k, values = list(
+                                    group = g_lbl,
+                                    var = amos_format_var_display(nm, all_display_map),
+                                    kind = if (nm %in% lat_set) "Latent" else "Observed",
+                                    r2 = as.numeric(vec[[nm]])
+                                ))
+                            }
+                        }
+                    } else if (is.numeric(r2_raw) && length(r2_raw) > 0L) {
+                        for (nm in names(r2_raw)) {
                             row_k <- row_k + 1L
                             self$results$r2Table$addRow(rowKey = row_k, values = list(
-                                group = g_lbl,
-                                var = nm,
+                                group = "",
+                                var = amos_format_var_display(nm, all_display_map),
                                 kind = if (nm %in% lat_set) "Latent" else "Observed",
-                                r2 = as.numeric(vec[[nm]])
+                                r2 = as.numeric(r2_raw[[nm]])
                             ))
                         }
                     }
-                } else if (is.numeric(r2_raw) && length(r2_raw) > 0L) {
-                    for (nm in names(r2_raw)) {
-                        row_k <- row_k + 1L
-                        self$results$r2Table$addRow(rowKey = row_k, values = list(
-                            group = "",
-                            var = nm,
-                            kind = if (nm %in% lat_set) "Latent" else "Observed",
-                            r2 = as.numeric(r2_raw[[nm]])
-                        ))
-                    }
+                }
+                if (row_k == 0L) {
+                    self$results$r2Table$setVisible(FALSE)
                 }
             }
 
@@ -823,13 +995,15 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
 
                     med_cls <- ""
                     pct_med <- NA_real_
-                    if (identical(eff_type, "Specific Indirect") && grepl(" -> ", path_desc, fixed = TRUE)) {
-                        node_seq <- strsplit(path_desc, " -> ", fixed = TRUE)[[1L]]
-                        src <- node_seq[1L]
-                        tgt <- node_seq[length(node_seq)]
+                    if ((eff_type %in% c("Specific Indirect", "Total Indirect")) &&
+                        !is.na(m_idx) &&
+                        ("source" %in% names(meta)) && ("target" %in% names(meta)) &&
+                        nzchar(meta$source[m_idx]) && nzchar(meta$target[m_idx])) {
+                        src <- meta$source[m_idx]
+                        tgt <- meta$target[m_idx]
 
-                        dir_lbls <- meta$label[meta$effectType == "Direct" & meta$pathDesc == paste0(src, " -> ", tgt)]
-                        tot_lbls <- meta$label[meta$effectType == "Total" & meta$pathDesc == paste0(src, " => ", tgt, " (total)")]
+                        dir_lbls <- meta$label[meta$effectType == "Direct" & meta$source == src & meta$target == tgt]
+                        tot_lbls <- meta$label[meta$effectType == "Total" & meta$source == src & meta$target == tgt]
 
                         dir_row <- if (length(dir_lbls) > 0L) dp_rows[dp_rows$lhs == dir_lbls[1L], , drop = FALSE] else NULL
                         tot_row <- if (length(tot_lbls) > 0L) dp_rows[dp_rows$lhs == tot_lbls[1L], , drop = FALSE] else NULL
@@ -875,14 +1049,11 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 } else {
                     self$results$indirectTable$setNote(
                         "deltaNote",
-                        "Delta-method SEs shown. For AMOS-style mediation testing, switch SE to Bootstrap under Estimation & Bootstrap."
+                        "Delta-method SEs shown. For AMOS-style mediation testing, check 'Use Bootstrap CI for Mediation' under One-Step Mediation (or switch SE to Bootstrap under Estimation & Bootstrap)."
                     )
                 }
-            } else if (isTRUE(opts$autoIndirect)) {
-                self$results$indirectTable$setNote(
-                    "noMed",
-                    "No indirect paths (length ≥ 2) found in the structural model. Drag predictors across X → M → Y."
-                )
+            } else {
+                self$results$indirectTable$setVisible(FALSE)
             }
 
             # --- 7. Moderation Simple Slopes, Hayes IMM & Interaction Plot ---
@@ -906,18 +1077,18 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                         self$results$simpleSlopesTable$setVisible(TRUE)
                         for (i in seq_len(nrow(slopes_df))) {
                             self$results$simpleSlopesTable$addRow(rowKey = i, values = list(
-                                group     = slopes_df$group[i],
+                                group      = slopes_df$group[i],
                                 path_label = slopes_df$path_label[i],
-                                moderator = slopes_df$moderator[i],
-                                level     = slopes_df$level[i],
-                                w_val     = slopes_df$w_val[i],
-                                slope     = slopes_df$slope[i],
-                                se        = slopes_df$se[i],
-                                z         = slopes_df$z[i],
-                                pvalue    = slopes_df$pvalue[i],
-                                ci_lower  = slopes_df$ci_lower[i],
-                                ci_upper  = slopes_df$ci_upper[i],
-                                verdict   = slopes_df$verdict[i]
+                                moderator  = slopes_df$moderator[i],
+                                level      = slopes_df$level[i],
+                                w_val      = slopes_df$w_val[i],
+                                slope      = slopes_df$slope[i],
+                                se         = slopes_df$se[i],
+                                z          = slopes_df$z[i],
+                                pvalue     = slopes_df$pvalue[i],
+                                ci_lower   = slopes_df$ci_lower[i],
+                                ci_upper   = slopes_df$ci_upper[i],
+                                verdict    = slopes_df$verdict[i]
                             ))
                         }
                         # Interaction test note
@@ -936,12 +1107,13 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                     }
 
                     modmed_df <- amos_compute_modmed(
-                        fit          = fit,
-                        mod_specs    = mod_prep$mod_specs,
-                        edges_df     = built$edges,
-                        ci_level     = opts$ciLevel,
-                        group_labels = group_labels,
-                        control_vars = ctrl_prep$ctrl_cols
+                        fit              = fit,
+                        mod_specs        = mod_prep$mod_specs,
+                        edges_df         = built$edges,
+                        ci_level         = opts$ciLevel,
+                        group_labels     = group_labels,
+                        control_vars     = ctrl_prep$ctrl_cols,
+                        exclude_upstream = pure_mod_ws
                     )
                     if (nrow(modmed_df) > 0L) {
                         self$results$modMedTable$setVisible(TRUE)
@@ -979,6 +1151,13 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                         1.0
                     }
 
+                    x_mean_plot <- if (!isTRUE(sp_sel$x_is_lat) && (sp_sel$x %in% names(df_raw))) {
+                        mu_x <- mean(suppressWarnings(as.numeric(df_raw[[sp_sel$x]])), na.rm = TRUE)
+                        if (is.finite(mu_x)) mu_x else 0.0
+                    } else {
+                        0.0
+                    }
+
                     bw_rows <- rg[rg$lhs == sp_sel$y & rg$rhs == sp_sel$w & rg$group == sel_g, , drop = FALSE]
                     b_w_val <- if (nrow(bw_rows) > 0L && !is.na(bw_rows$est[1L])) as.numeric(bw_rows$est[1L]) else 0.0
 
@@ -992,6 +1171,8 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                         int_z       = sub_sl$int_z[1L],
                         int_p       = sub_sl$int_p[1L],
                         sd_x        = sd_x_plot,
+                        centered    = isTRUE(sp_sel$centered),
+                        x_mean      = x_mean_plot,
                         slopes_df   = sub_sl
                     ))
                 } else {
@@ -1015,16 +1196,19 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                         estimator       = estimator,
                         missing         = missing_opt,
                         std_lv          = isTRUE(opts$stdLv),
-                        has_regressions = nrow(built$edges) > 0L,
-                        ordered_arg     = treat_ordered
+                        has_regressions = has_regressions,
+                        ordered_arg     = treat_ordered,
+                        has_latents     = has_latents
                     )
                     for (i in seq_len(nrow(inv_df))) {
                         self$results$invarianceTable$addRow(rowKey = i, values = as.list(inv_df[i, , drop = FALSE]))
                     }
-                    self$results$invarianceTable$setNote(
-                        "invRef",
+                    inv_note <- if (!has_latents && has_regressions) {
+                        "Observed path invariance sequence: Unconstrained → Equal Regressions → + Intercepts → + Residuals. Practical criteria (Chen, 2007): ΔCFI ≥ -0.010 and ΔRMSEA ≤ +0.015."
+                    } else {
                         "Practical invariance criteria (Chen, 2007): ΔCFI ≥ -0.010 and ΔRMSEA ≤ +0.015 indicate invariance. Level 5 constrains structural regressions when present."
-                    )
+                    }
+                    self$results$invarianceTable$setNote("invRef", inv_note)
                 }
             }
 
@@ -1072,7 +1256,10 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 )
                 if (nrow(res_df) > 0L) {
                     for (i in seq_len(nrow(res_df))) {
-                        self$results$residualsTable$addRow(rowKey = i, values = as.list(res_df[i, , drop = FALSE]))
+                        row_r <- as.list(res_df[i, , drop = FALSE])
+                        row_r$var1 <- amos_format_var_display(row_r$var1, all_display_map)
+                        row_r$var2 <- amos_format_var_display(row_r$var2, all_display_map)
+                        self$results$residualsTable$addRow(rowKey = i, values = row_r)
                     }
                 } else {
                     self$results$residualsTable$setNote(
@@ -1094,9 +1281,9 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                         g_val <- if ("group" %in% names(mi_df)) resolve_grp(mi_df$group[i]) else ""
                         self$results$miTable$addRow(rowKey = i, values = list(
                             group = g_val,
-                            lhs = mi_df$lhs[i],
+                            lhs = amos_format_var_display(mi_df$lhs[i], all_display_map),
                             op = mi_df$op[i],
-                            rhs = mi_df$rhs[i],
+                            rhs = amos_format_var_display(mi_df$rhs[i], all_display_map),
                             mi = mi_df$mi[i],
                             epc = mi_df$epc[i],
                             sepc_all = if ("sepc.all" %in% names(mi_df)) mi_df$sepc.all[i] else NA_real_
@@ -1131,7 +1318,12 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                     slopes_df = slopes_df,
                     control_vars_desc = ctrl_prep$ctrl_orig,
                     control_cols = ctrl_prep$ctrl_cols,
-                    control_targets = ctrl_prep$ctrl_targets
+                    control_targets = ctrl_prep$ctrl_targets,
+                    ci_level = opts$ciLevel,
+                    modmed_df = modmed_df,
+                    has_latents = has_latents,
+                    has_regressions = has_regressions,
+                    display_map = all_display_map
                 )
                 self$results$apaSummary$setContent(apa_html)
             }
@@ -1149,15 +1341,19 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 }
 
                 fmt_f <- function(x) if (is.null(x) || is.na(x)) "NA" else sprintf("%.3f", x)
-                fit_badge <- paste0(
-                    "χ²(", if (!is.na(df_model)) as.integer(round(df_model)) else "NA", ") = ",
-                    if (!is.na(chisq_val)) sprintf("%.2f", chisq_val) else "NA",
-                    "  |  χ²/df = ", if (!is.na(cmin_df)) sprintf("%.2f", cmin_df) else "NA",
-                    "  |  CFI = ", fmt_f(cfi_val),
-                    "  |  TLI = ", fmt_f(tli_val),
-                    "  |  RMSEA = ", fmt_f(rmsea_val),
-                    "  |  SRMR = ", fmt_f(srmr_val)
-                )
+                fit_badge <- if (is_saturated) {
+                    "Just-identified (saturated; df = 0)  |  Interpret path estimates & R²"
+                } else {
+                    paste0(
+                        "χ²(", if (!is.na(df_model)) as.integer(round(df_model)) else "NA", ") = ",
+                        if (!is.na(chisq_val)) sprintf("%.2f", chisq_val) else "NA",
+                        "  |  χ²/df = ", if (!is.na(cmin_df)) sprintf("%.2f", cmin_df) else "NA",
+                        "  |  CFI = ", fmt_f(cfi_val),
+                        "  |  TLI = ", fmt_f(tli_val),
+                        "  |  RMSEA = ", fmt_f(rmsea_val),
+                        "  |  SRMR = ", fmt_f(srmr_val)
+                    )
+                }
 
                 diagram_state <- list(
                     pe             = pe_plot,
@@ -1166,7 +1362,8 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                     group_label    = if (has_group) resolve_grp(sel_g) else "",
                     control_cols   = ctrl_prep$ctrl_cols,
                     control_orig   = ctrl_prep$ctrl_orig,
-                    control_labels = ctrl_prep$ctrl_display_map,
+                    control_labels = all_display_map,
+                    var_labels     = all_display_map,
                     opts           = list(
                         estimates    = opts$diagramEstimates,
                         layout       = opts$diagramLayout,

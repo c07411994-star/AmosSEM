@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM v1.3.2: Comprehensive Verification Test Suite (run with R + lavaan)
+# AmosSEM v1.4.0: Comprehensive Verification Test Suite (run with R + lavaan)
 # Tests:
 #   1. Model syntax builder + automatic mediation + 2nd-order CFA syntax
 #   2. Full SEM + Mediation + Standardized CIs + Zhao et al. (2010) classification
@@ -14,11 +14,14 @@
 #   8. 4-Latent-Factor CFA/SEM (Support, Engagement, Performance, Autonomy)
 #   9. One-Click Control Variables (all_endo, outcomes_only, +moderation, Unicode, pure CFA)
 #  10. Real jmvcore End-to-End Integration (10a-10f incl. pure observed path model)
+#  11. v1.4.0 One-Step Mediation (Simple, Parallel M1~~M2, Serial, Direct-Omitted,
+#      Bootstrap, +Moderation+Controls, Observed Invariance, CJK Collisions, Saturated APA)
 # ==============================================================================
 
 source("R/model_builder.R")
 source("R/invariance.R")
 source("R/psychometrics.R")
+source("R/mediation.R")
 source("R/moderation.R")
 source("R/controls.R")
 source("R/amos_diagram.R")
@@ -760,7 +763,133 @@ if (has_jmv && has_pkg) {
     stopifnot(file.exists(png_10f) && file.info(png_10f)$size > 1000)
     cat("  [10f] OK\n")
 
-    cat("[PASS] Test 10 passed.\n\n=== ALL 10 AmosSEM v1.3.2 TESTS PASSED SUCCESSFULLY! ===\n")
+    cat("[PASS] Test 10 passed.\n")
+
+    cat("\n[Test 11] v1.4.0 One-Step Mediation, Parallel M1~~M2, Direct-Omitted, Bootstrap, CJK & Saturated APA...\n")
+
+    # 11a. Pure Observed One-Step Simple Mediation (ZERO structuralModels needed!) + Saturated APA + Collinear Triangle Diagram
+    res_11a <- AmosSEM::amossem(
+        data = demo_df,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("s1", "e1", "p1"),
+        mediations = list(list(predictor = list("s1"), mediator = list("e1"), outcome = list("p1"))),
+        medDirect = TRUE,
+        showDiagram = TRUE,
+        showApa = TRUE
+    )
+    stopifnot(res_11a$fitTable$rowCount == 1L)
+    stopifnot(res_11a$indirectTable$rowCount >= 3L) # Specific Indirect + Direct + Total
+    ind_11a <- res_11a$indirectTable$asDF
+    stopifnot(any(grepl("→", ind_11a$pathDesc)))
+    stopifnot(grepl("just-identified|saturated", res_11a$apaSummary$content, ignore.case = TRUE))
+    stopifnot(grepl("path analysis", res_11a$apaSummary$content, ignore.case = TRUE))
+    png_11a <- file.path(out_dir, "diagram_med_triangle.png")
+    grDevices::png(png_11a, width = 1000, height = 680, res = 130)
+    amos_render_diagram(res_11a$diagram$state)
+    grDevices::dev.off()
+    stopifnot(file.exists(png_11a) && file.info(png_11a)$size > 1000)
+    cat("  [11a] OK\n")
+
+    # 11b. Parallel Mediation (2 mediators in one row -> auto M1 ~~ M2 disturbance covariance + Total Indirect)
+    res_11b <- AmosSEM::amossem(
+        data = demo_df,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("s1", "e1", "w1", "p1"),
+        mediations = list(list(predictor = list("s1"), mediator = list("e1", "w1"), outcome = list("p1"))),
+        medDirect = TRUE,
+        showSyntax = TRUE
+    )
+    stopifnot(grepl("e1 ~~ w1|w1 ~~ e1", res_11b$syntaxOutput$content))
+    ind_11b <- res_11b$indirectTable$asDF
+    stopifnot(sum(ind_11b$effectType == "Specific Indirect") == 2L)
+    stopifnot(any(ind_11b$effectType == "Total Indirect"))
+    cat("  [11b] OK\n")
+
+    # 11c. Omitted Direct Path (medDirect = FALSE) -> must NOT falsely claim "Full (Indirect-Only)"
+    res_11c <- AmosSEM::amossem(
+        data = demo_df,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("s1", "e1", "p1"),
+        mediations = list(list(predictor = list("s1"), mediator = list("e1"), outcome = list("p1"))),
+        medDirect = FALSE
+    )
+    ind_11c <- res_11c$indirectTable$asDF
+    spec_11c <- ind_11c[ind_11c$effectType == "Specific Indirect", , drop = FALSE]
+    stopifnot(nrow(spec_11c) == 1L)
+    stopifnot(grepl("Direct Omitted", spec_11c$med_class[1L]))
+    stopifnot(is.na(spec_11c$pct_mediated[1L]))
+    cat("  [11c] OK\n")
+
+    # 11d. One-Step Mediation + One-Step Moderation + One-Click Controls (zero Structural Paths touched!) + Hayes IMM
+    res_11d <- AmosSEM::amossem(
+        data = demo_df,
+        factors = full_f4,
+        mediations = list(list(predictor = list("Support"), mediator = list("Engagement"), outcome = list("Performance"))),
+        moderations = list(list(predictor = list("Support"), outcome = list("Engagement"), moderator = list("Autonomy"))),
+        modMethod = "composite",
+        controlVars = c("Age", "Edu"),
+        controlTarget = "all_endo",
+        showSyntax = TRUE
+    )
+    reg_11d <- res_11d$regressionsTable$asDF
+    stopifnot(all(c("Focal", "Moderation", "Control") %in% reg_11d$role))
+    stopifnot(res_11d$indirectTable$rowCount >= 3L)
+    # Moderator Autonomy must NOT leak as a mediation source into indirectTable
+    ind_11d <- res_11d$indirectTable$asDF
+    stopifnot(!any(grepl("^Autonomy →", ind_11d$pathDesc)))
+    stopifnot(res_11d$modMedTable$rowCount >= 1L)
+    cat("  [11d] OK\n")
+
+    # 11e. Pure CFA with autoIndirect = TRUE (new default) must HIDE indirectTable cleanly
+    res_11e <- AmosSEM::amossem(
+        data = demo_df,
+        factors = base_f3,
+        autoIndirect = TRUE
+    )
+    stopifnot(!isTRUE(res_11e$indirectTable$visible))
+    cat("  [11e] OK\n")
+
+    # 11f. Pure Observed Path Multi-Group Invariance (0 latents -> 4-level observed path invariance)
+    res_11f <- AmosSEM::amossem(
+        data = demo_df,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("s1", "e1", "p1"),
+        mediations = list(list(predictor = list("s1"), mediator = list("e1"), outcome = list("p1"))),
+        groupVar = "Group",
+        runInvariance = TRUE
+    )
+    stopifnot(res_11f$invarianceTable$rowCount == 4L)
+    inv_11f <- res_11f$invarianceTable$asDF
+    stopifnot(any(grepl("Equal Regressions", inv_11f$model)))
+    cat("  [11f] OK\n")
+
+    # 11g. CJK equal-length moderation & mediation collision guard + Control overlap guard + 1-click medBootstrap
+    demo_cjk <- demo_df
+    demo_cjk[["壓力"]] <- demo_df$s1
+    demo_cjk[["支持"]] <- demo_df$w1
+    demo_cjk[["動機"]] <- demo_df$e1
+    demo_cjk[["領導"]] <- demo_df$w2
+    demo_cjk[["績效"]] <- demo_df$p1
+    res_11g <- AmosSEM::amossem(
+        data = demo_cjk,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("壓力", "支持", "動機", "領導", "績效"),
+        mediations = list(list(predictor = list("壓力"), mediator = list("動機"), outcome = list("績效"))),
+        moderations = list(
+            list(predictor = list("壓力"), outcome = list("績效"), moderator = list("支持")),
+            list(predictor = list("動機"), outcome = list("績效"), moderator = list("領導"))
+        ),
+        controlVars = c("壓力", "Age"), # '壓力' overlaps focal predictor -> must be gracefully skipped!
+        medBootstrap = TRUE,
+        bootSamples = 100L,
+        bootSeed = 42L
+    )
+    stopifnot(res_11g$simpleSlopesTable$rowCount == 6L) # 2 distinct CJK moderations x 3 levels!
+    stopifnot(grepl("skipped", res_11g$modelInfo$content, ignore.case = TRUE))
+    stopifnot(grepl("Bootstrap", res_11g$modelInfo$content))
+    cat("  [11g] OK\n")
+
+    cat("[PASS] Test 11 passed.\n\n=== ALL 11 AmosSEM v1.4.0 TESTS PASSED SUCCESSFULLY! ===\n")
 } else {
-    cat("[SKIP] Test 10 skipped (jmvcore or installed AmosSEM package not available locally).\n")
+    cat("[SKIP] Tests 10-11 skipped (jmvcore or installed AmosSEM package not available locally).\n")
 }

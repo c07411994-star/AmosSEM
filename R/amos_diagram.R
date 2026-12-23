@@ -247,7 +247,15 @@ amos_render_diagram <- function(state) {
 
     ctrl_cols <- if (!is.null(state$control_cols)) as.character(state$control_cols) else character(0)
     ctrl_orig <- if (!is.null(state$control_orig)) as.character(state$control_orig) else character(0)
-    ctrl_labels <- if (!is.null(state$control_labels)) state$control_labels else list()
+    var_labels <- list()
+    if (!is.null(state$control_labels) && length(state$control_labels) > 0L) {
+        var_labels <- state$control_labels
+    }
+    if (!is.null(state$var_labels) && length(state$var_labels) > 0L) {
+        for (k in names(state$var_labels)) {
+            var_labels[[k]] <- state$var_labels[[k]]
+        }
+    }
     show_controls <- isTRUE(opts$showControls)
     controls_hidden <- length(ctrl_cols) > 0L && !show_controls
     if (controls_hidden) {
@@ -333,19 +341,67 @@ amos_render_diagram <- function(state) {
         nodes_list[[name]] <<- list(name = name, x = x, y = y, shape = shape, rx = rx, ry = ry, kind = kind)
     }
 
-    # Size scaling based on node count
+    # Size scaling based on node counts (scale structural ry by max_layer_count so
+    # pure observed models with many layer-0 predictors/controls don't crowd vertically)
     n_total_ind <- max(1L, length(indicators))
-    ind_ry <- min(0.036, max(0.017, 0.32 / max(4, n_total_ind)))
+    max_layer_count <- if (length(layers) > 0L) max(as.integer(table(layers))) else 1L
+    ind_ry <- min(0.036, max(0.017, 0.32 / max(4L, n_total_ind)))
     ind_rx <- 0.058
+    obs_struct_ry <- min(0.040, max(0.018, 0.30 / max(4L, max_layer_count)))
     lat_rx <- 0.072
-    lat_ry <- min(0.056, max(0.034, 0.24 / max(3, length(struct_nodes))))
+    lat_ry <- min(0.056, max(0.028, 0.30 / max(3L, max_layer_count)))
+
+    # Detect skip-layer regression edges (e.g., X -> Y crossing intermediate mediator layer M)
+    skip_layers_crossed <- integer(0)
+    skip_endpoint_layers <- integer(0)
+    if (nrow(reg_df) > 0L && max_layer >= 2L) {
+        for (i in seq_len(nrow(reg_df))) {
+            u <- reg_df$rhs[i]
+            v <- reg_df$lhs[i]
+            if ((u %in% names(layers)) && (v %in% names(layers))) {
+                lu <- layers[[u]]
+                lv <- layers[[v]]
+                if (abs(lv - lu) >= 2L) {
+                    lo_l <- min(lu, lv)
+                    hi_l <- max(lu, lv)
+                    skip_layers_crossed <- c(skip_layers_crossed, seq.int(lo_l + 1L, hi_l - 1L))
+                    skip_endpoint_layers <- c(skip_endpoint_layers, lo_l, hi_l)
+                }
+            }
+        }
+        skip_layers_crossed <- unique(skip_layers_crossed)
+        skip_endpoint_layers <- unique(skip_endpoint_layers)
+    }
+
+    # Check if any intermediate single-node layer will be lifted into a mediation triangle
+    lifted_mid_layers <- integer(0)
+    for (l in skip_layers_crossed) {
+        if (l > 0L && l < max_layer && sum(layers == l) == 1L) {
+            lifted_mid_layers <- c(lifted_mid_layers, l)
+        }
+    }
 
     # Place structural nodes per layer
     for (l in seq.int(0L, max_layer)) {
         l_nodes <- names(layers)[layers == l]
         k <- length(l_nodes)
         if (k == 0L) next
-        ys <- if (k == 1L) (y_top + y_bot) / 2 else seq(y_top - 0.08, y_bot + 0.08, length.out = k)
+        if (k == 1L) {
+            nd_single <- l_nodes[1L]
+            if (l %in% lifted_mid_layers) {
+                # Classic Hayes/AMOS mediation triangle: lift single intermediate node M upward
+                has_mid_inds <- (nd_single %in% latents) && (length(ind_by_latent[[nd_single]]) > 0L)
+                ys <- if (has_mid_inds) 0.68 else 0.72
+            } else if (length(lifted_mid_layers) > 0L && (l %in% skip_endpoint_layers)) {
+                # Lower single-node endpoints (X, Y) so X -> Y forms clean triangle base
+                ys <- 0.36
+            } else {
+                ys <- (y_top + y_bot) / 2
+            }
+        } else {
+            pad_y <- if (k >= 5L) 0.04 else 0.08
+            ys <- seq(y_top - pad_y, y_bot + pad_y, length.out = k)
+        }
         for (idx in seq_len(k)) {
             nd <- l_nodes[idx]
             is_lat <- nd %in% latents
@@ -355,7 +411,7 @@ amos_render_diagram <- function(state) {
                 y = ys[idx],
                 shape = if (is_lat) "ellipse" else "rect",
                 rx = if (is_lat) lat_rx else ind_rx,
-                ry = if (is_lat) lat_ry else ind_ry * 1.15,
+                ry = if (is_lat) lat_ry else obs_struct_ry,
                 kind = if (is_lat) "latent" else "observed"
             )
         }
@@ -451,6 +507,59 @@ amos_render_diagram <- function(state) {
         "solid"
     }
 
+    # Helper: check if straight segment p1 -> p2 passes close to any intermediate node
+    seg_passes_near_node <- function(p1, p2, exclude_nms) {
+        dx <- p2[1L] - p1[1L]
+        dy <- p2[2L] - p1[2L]
+        len_sq <- dx * dx + dy * dy
+        if (len_sq < 1e-8) return(FALSE)
+        for (wnm in names(mapped)) {
+            if (wnm %in% exclude_nms) next
+            nw <- mapped[[wnm]]
+            t_proj <- ((nw$x - p1[1L]) * dx + (nw$y - p1[2L]) * dy) / len_sq
+            if (t_proj < 0.05 || t_proj > 0.95) next
+            px <- p1[1L] + t_proj * dx
+            py <- p1[2L] + t_proj * dy
+            if (abs(nw$x - px) < (nw$rx + 0.022) && abs(nw$y - py) < (nw$ry + 0.022)) {
+                return(TRUE)
+            }
+        }
+        FALSE
+    }
+
+    # Helper: draw a gently curved single-headed Bezier regression arrow (avoids crossing intermediate nodes)
+    draw_curved_reg_arrow <- function(p1, p2, bend = -0.14, col = "#000000", lty = "solid", label = "", label_bg = "#FFFFFF", text_col = "#000000") {
+        mx <- (p1[1L] + p2[1L]) / 2
+        my <- (p1[2L] + p2[2L]) / 2
+        dx <- p2[1L] - p1[1L]
+        dy <- p2[2L] - p1[2L]
+        len <- sqrt(dx * dx + dy * dy)
+        if (len < 1e-6) return()
+        nx <- -dy / len
+        ny <- dx / len
+        cx <- mx + nx * bend
+        cy <- my + ny * bend
+        # Keep control point inside plot canvas
+        if (cy < 0.08 || cy > 0.92 || cx < 0.06 || cx > 0.94) {
+            cx <- mx - nx * bend
+            cy <- my - ny * bend
+        }
+        t_seq <- seq(0, 1, length.out = 30L)
+        bx <- (1 - t_seq)^2 * p1[1L] + 2 * (1 - t_seq) * t_seq * cx + t_seq^2 * p2[1L]
+        by <- (1 - t_seq)^2 * p1[2L] + 2 * (1 - t_seq) * t_seq * cy + t_seq^2 * p2[2L]
+        grid::grid.lines(
+            x = grid::unit(bx, "npc"),
+            y = grid::unit(by, "npc"),
+            arrow = grid::arrow(ends = "last", type = "closed", length = grid::unit(0.10, "inches"), angle = 22),
+            gp = grid::gpar(col = col, fill = col, lwd = 1.7, lty = lty)
+        )
+        if (nzchar(label)) {
+            mid_x <- 0.25 * p1[1L] + 0.5 * cx + 0.25 * p2[1L]
+            mid_y <- 0.25 * p1[2L] + 0.5 * cy + 0.25 * p2[2L]
+            amos_draw_edge_label(mid_x, mid_y, label, bg = label_bg, col = text_col, cex = 0.74)
+        }
+    }
+
     # --- Header Title ---
     title_txt <- "AMOS-Style Path Diagram"
     if (!is.null(state$group_label) && nzchar(state$group_label)) {
@@ -510,22 +619,36 @@ amos_render_diagram <- function(state) {
             n2 <- mapped[[v]]
             p1 <- amos_clip_point(n1$x, n1$y, n2$x, n2$y, n1$rx, n1$ry, n1$shape)
             p2 <- amos_clip_point(n2$x, n2$y, n1$x, n1$y, n2$rx, n2$ry, n2$shape)
-
-            grid::grid.lines(
-                x = grid::unit(c(p1[1L], p2[1L]), "npc"),
-                y = grid::unit(c(p1[2L], p2[2L]), "npc"),
-                arrow = grid::arrow(type = "closed", length = grid::unit(0.10, "inches"), angle = 22),
-                gp = grid::gpar(col = pal$arrow_col, fill = pal$arrow_col, lwd = 1.7, lty = edge_lty(reg_df$pvalue[i]))
-            )
-
             lbl <- amos_fmt_est(reg_df$est[i], reg_df$std.all[i], reg_df$pvalue[i], opts$estimates, opts$showSig)
-            if (nzchar(lbl)) {
-                cnt <- if (is.null(target_counter[[v]])) 1L else target_counter[[v]] + 1L
-                target_counter[[v]] <- cnt
-                t_pos <- t_cycle[((cnt - 1L) %% length(t_cycle)) + 1L]
-                lx <- p1[1L] + t_pos * (p2[1L] - p1[1L])
-                ly <- p1[2L] + t_pos * (p2[2L] - p1[2L])
-                amos_draw_edge_label(lx, ly, lbl, bg = pal$label_bg, col = pal$text_col, cex = 0.74)
+
+            is_skip <- (u %in% names(layers)) && (v %in% names(layers)) && (abs(layers[[v]] - layers[[u]]) >= 2L)
+            if (is_skip && seg_passes_near_node(p1, p2, c(u, v))) {
+                bend_dir <- if (!is_tb) -0.15 else 0.15
+                draw_curved_reg_arrow(
+                    p1, p2,
+                    bend = bend_dir,
+                    col = pal$arrow_col,
+                    lty = edge_lty(reg_df$pvalue[i]),
+                    label = lbl,
+                    label_bg = pal$label_bg,
+                    text_col = pal$text_col
+                )
+            } else {
+                grid::grid.lines(
+                    x = grid::unit(c(p1[1L], p2[1L]), "npc"),
+                    y = grid::unit(c(p1[2L], p2[2L]), "npc"),
+                    arrow = grid::arrow(type = "closed", length = grid::unit(0.10, "inches"), angle = 22),
+                    gp = grid::gpar(col = pal$arrow_col, fill = pal$arrow_col, lwd = 1.7, lty = edge_lty(reg_df$pvalue[i]))
+                )
+
+                if (nzchar(lbl)) {
+                    cnt <- if (is.null(target_counter[[v]])) 1L else target_counter[[v]] + 1L
+                    target_counter[[v]] <- cnt
+                    t_pos <- t_cycle[((cnt - 1L) %% length(t_cycle)) + 1L]
+                    lx <- p1[1L] + t_pos * (p2[1L] - p1[1L])
+                    ly <- p1[2L] + t_pos * (p2[2L] - p1[2L])
+                    amos_draw_edge_label(lx, ly, lbl, bg = pal$label_bg, col = pal$text_col, cex = 0.74)
+                }
             }
         }
     }
@@ -576,6 +699,7 @@ amos_render_diagram <- function(state) {
             if (!(nm %in% names(mapped))) next
             nd <- mapped[[nm]]
             is_lat <- identical(nd$kind, "latent")
+            is_struct <- !identical(nd$kind, "indicator")
             if (is_lat) {
                 d_idx <- d_idx + 1L
                 elbl <- paste0("d", d_idx)
@@ -585,7 +709,9 @@ amos_render_diagram <- function(state) {
             }
 
             if (!is_tb) {
-                if (is_lat) {
+                if (is_struct) {
+                    # Place error/disturbance circle ABOVE all structural nodes (latent & observed)
+                    # so observed mediators never collide with outgoing M -> Y arrows
                     ex <- nd$x
                     ey <- min(0.92, nd$y + nd$ry + 0.048)
                 } else if (nd$x < 0.45) {
@@ -596,8 +722,8 @@ amos_render_diagram <- function(state) {
                     ey <- nd$y
                 }
             } else {
-                if (is_lat) {
-                    # In TB mode, place disturbance to the left of latent oval (avoids incoming arrows)
+                if (is_struct) {
+                    # In TB mode, place disturbance/error to the left of structural nodes
                     ex <- max(0.045, nd$x - nd$rx - 0.045)
                     ey <- nd$y
                 } else if (nd$y > 0.55) {
@@ -638,8 +764,8 @@ amos_render_diagram <- function(state) {
             amos_draw_rect(nd$x, nd$y, nd$rx, nd$ry, fill = pal$obs_fill, border = pal$obs_border, lwd = 1.4)
         }
 
-        pretty_nm <- if (length(ctrl_labels) > 0L && (nm %in% names(ctrl_labels))) {
-            as.character(ctrl_labels[[nm]])
+        pretty_nm <- if (length(var_labels) > 0L && (nm %in% names(var_labels))) {
+            as.character(var_labels[[nm]])
         } else if (grepl("^Mod_(.+)_x_(.+)$", nm)) {
             sub("^Mod_(.+)_x_(.+)$", "\\1 × \\2", nm)
         } else {
@@ -661,9 +787,9 @@ amos_render_diagram <- function(state) {
         if (isTRUE(opts$showR2) && !is.null(r2_vec) && (nm %in% names(r2_vec))) {
             r2_val <- r2_vec[[nm]]
             if (!is.na(r2_val)) {
-                is_lat <- identical(nd$kind, "latent")
+                is_struct <- !identical(nd$kind, "indicator")
                 if (!is_tb) {
-                    if (is_lat) {
+                    if (is_struct) {
                         rx_pos <- nd$x + nd$rx * 0.65
                         ry_pos <- nd$y - nd$ry - 0.010
                         just_pos <- c("left", "top")
@@ -677,7 +803,7 @@ amos_render_diagram <- function(state) {
                         just_pos <- c("right", "bottom")
                     }
                 } else {
-                    if (is_lat) {
+                    if (is_struct) {
                         rx_pos <- nd$x + nd$rx + 0.010
                         ry_pos <- nd$y
                         just_pos <- c("left", "center")

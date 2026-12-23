@@ -72,7 +72,7 @@ amos_make_product <- function(x, y, do_center = TRUE) {
 #' @param moderations List of moderations: list(list(predictor="X", outcome="Y", moderator="W"), ...)
 #' @param mod_method Character: "double_mean" or "composite"
 #' @param center Logical: whether to mean-center / double-mean-center
-#' @return List(data, factors, paths, mod_specs, notes)
+#' @return List(data, factors, paths, mod_specs, mod_display_map, mod_ws, notes)
 amos_prepare_moderation <- function(
     data,
     factors = list(),
@@ -85,6 +85,7 @@ amos_prepare_moderation <- function(
     factors_aug <- if (is.null(factors)) list() else factors
     paths_aug <- if (is.null(paths)) list() else paths
     mod_specs <- list()
+    mod_display_map <- list()
     mod_notes <- character(0)
 
     if (is.null(moderations) || length(moderations) == 0L) {
@@ -93,19 +94,46 @@ amos_prepare_moderation <- function(
             factors = factors_aug,
             paths = paths_aug,
             mod_specs = mod_specs,
+            mod_display_map = mod_display_map,
+            mod_ws = character(0),
             notes = mod_notes
         ))
     }
 
-    # Build map of first-order latent factors -> valid observed indicator column names
-    latent_map <- list()
+    # Local ASCII slug helper (avoids load-order dependency on controls.R)
+    slug_ascii <- function(x) {
+        s <- gsub("[^A-Za-z0-9]+", "_", trimws(as.character(x)))
+        s <- gsub("^_+|_+$", "", s)
+        s
+    }
+
+    # Build map of first-order latent factors -> valid observed indicator column names,
+    # and also track all latent names & second-order latent factors for validation
+    all_latent_names <- character(0)
+    factor_rhs_raw <- list()
     if (length(factors_aug) > 0L) {
         for (f in factors_aug) {
             lbl <- trimws(as.character(if (is.null(f$label)) "" else f$label))
-            vs <- as.character(if (is.null(f$vars)) character(0) else f$vars)
-            vs <- vs[nzchar(trimws(vs)) & (vs %in% names(df))]
-            if (nzchar(lbl) && length(vs) > 0L) {
-                latent_map[[lbl]] <- unique(vs)
+            vs_all <- if (is.null(f$vars)) character(0) else trimws(as.character(unlist(f$vars, use.names = FALSE)))
+            vs_all <- vs_all[!is.na(vs_all) & nzchar(vs_all)]
+            if (nzchar(lbl) && length(vs_all) > 0L) {
+                all_latent_names <- c(all_latent_names, lbl)
+                factor_rhs_raw[[lbl]] <- unique(vs_all)
+            }
+        }
+    }
+    all_latent_names <- unique(all_latent_names)
+
+    latent_map <- list()
+    second_order_latents <- character(0)
+    for (lbl in all_latent_names) {
+        vs_all <- factor_rhs_raw[[lbl]]
+        if (any(vs_all %in% all_latent_names)) {
+            second_order_latents <- c(second_order_latents, lbl)
+        } else {
+            vs_obs <- vs_all[vs_all %in% names(df)]
+            if (length(vs_obs) > 0L) {
+                latent_map[[lbl]] <- unique(vs_obs)
             }
         }
     }
@@ -130,8 +158,28 @@ amos_prepare_moderation <- function(
         }
     }
 
-    # Track created interaction terms so multiple outcomes sharing X x W reuse the term
+    # Track created interaction terms keyed by exact "x|||w" (collision-free for CJK/Unicode)
     created_ints <- list()
+    used_int_names <- unique(c(names(df), all_latent_names))
+    int_counter <- 0L
+    alloc_int_name <- function(x_nm, w_nm) {
+        int_counter <<- int_counter + 1L
+        sx <- slug_ascii(x_nm)
+        sw <- slug_ascii(w_nm)
+        base <- if (nzchar(sx) && nzchar(sw)) {
+            paste0("Mod_", sx, "_x_", sw)
+        } else {
+            paste0("Mod_int_", int_counter)
+        }
+        cand <- base
+        suffix <- 2L
+        while (cand %in% used_int_names) {
+            cand <- paste0(base, "_", suffix)
+            suffix <- suffix + 1L
+        }
+        used_int_names <<- c(used_int_names, cand)
+        cand
+    }
 
     # Track binary/centered observed columns safely so we don't double-transform
     obs_info_cache <- list()
@@ -212,10 +260,27 @@ amos_prepare_moderation <- function(
             next
         }
 
+        # Specific guard for second-order latent factors as predictor/moderator
+        if (x %in% second_order_latents) {
+            mod_notes <- c(mod_notes, paste0(
+                "Moderation skipped: Predictor '", x,
+                "' is a second-order latent factor, which is not yet supported as a moderation predictor. Use a first-order latent factor or observed variable."
+            ))
+            next
+        }
+        if (w %in% second_order_latents) {
+            mod_notes <- c(mod_notes, paste0(
+                "Moderation skipped: Moderator '", w,
+                "' is a second-order latent factor, which is not yet supported as a moderator. Use a first-order latent factor or observed variable."
+            ))
+            next
+        }
+
         x_is_lat <- x %in% names(latent_map)
         w_is_lat <- w %in% names(latent_map)
+        y_is_lat <- y %in% all_latent_names
 
-        # Validate X and W exist either as latent factor or dataset column
+        # Validate X, W, and Y exist either as latent factor or dataset column
         if (!x_is_lat && !(x %in% names(df))) {
             mod_notes <- c(mod_notes, paste0("Moderation skipped: Predictor '", x, "' not found as a latent factor or data column."))
             next
@@ -224,17 +289,21 @@ amos_prepare_moderation <- function(
             mod_notes <- c(mod_notes, paste0("Moderation skipped: Moderator '", w, "' not found as a latent factor or data column."))
             next
         }
+        if (!y_is_lat && !(y %in% names(df))) {
+            mod_notes <- c(mod_notes, paste0("Moderation skipped: Outcome '", y, "' not found as a latent factor or data column."))
+            next
+        }
 
-        int_name <- paste0("Mod_", amos_safe_label(x), "_x_", amos_safe_label(w))
+        pair_key <- paste0(x, "|||", w)
         disp_label <- paste0(x, " × ", w)
 
-        # Reuse interaction metadata if same X x W was already constructed for another outcome Y2
-        if (int_name %in% names(created_ints)) {
-            spec <- created_ints[[int_name]]
+        # Reuse interaction metadata if exact same (X, W) was already constructed for another outcome Y2
+        if (pair_key %in% names(created_ints)) {
+            spec <- created_ints[[pair_key]]
             spec$y <- y
             add_path_unique(x, y)
             add_path_unique(w, y)
-            add_path_unique(int_name, y)
+            add_path_unique(spec$int_name, y)
             mod_specs[[length(mod_specs) + 1L]] <- spec
             next
         }
@@ -263,6 +332,9 @@ amos_prepare_moderation <- function(
                 ))
             }
         }
+
+        int_name <- alloc_int_name(x, w)
+        mod_display_map[[int_name]] <- disp_label
 
         int_is_lat <- FALSE
         method_used <- mod_method
@@ -332,9 +404,11 @@ amos_prepare_moderation <- function(
             x_comp_sd <- x_comp$sd
             w_comp_sd <- w_comp$sd
             if (identical(mod_method, "double_mean") && length(inds_x) >= 2L && length(inds_w) >= 2L) {
-                # Marsh et al. (2004) matched-pair strategy: rank by descending corrected item-total r
-                rx <- amos_rank_indicators(df, inds_x)
-                rw <- amos_rank_indicators(df, inds_w)
+                # Marsh et al. (2004) matched-pair strategy: keep marker pair (inds_x[1], inds_w[1])
+                # first so the product factor's reference loading aligns with X and W markers,
+                # and rank remaining indicators by descending corrected item-total r
+                rx <- c(inds_x[1L], amos_rank_indicators(df, inds_x[-1L]))
+                rw <- c(inds_w[1L], amos_rank_indicators(df, inds_w[-1L]))
                 m_pairs <- min(length(rx), length(rw))
                 p_cols <- character(m_pairs)
                 for (j in seq_len(m_pairs)) {
@@ -376,8 +450,14 @@ amos_prepare_moderation <- function(
             centered = isTRUE(center),
             method_used = method_used
         )
-        created_ints[[int_name]] <- spec
+        created_ints[[pair_key]] <- spec
         mod_specs[[length(mod_specs) + 1L]] <- spec
+    }
+
+    mod_ws <- if (length(mod_specs) > 0L) {
+        unique(vapply(mod_specs, function(s) s$w, character(1)))
+    } else {
+        character(0)
     }
 
     list(
@@ -385,6 +465,8 @@ amos_prepare_moderation <- function(
         factors = factors_aug,
         paths = paths_aug,
         mod_specs = mod_specs,
+        mod_display_map = mod_display_map,
+        mod_ws = mod_ws,
         notes = unique(mod_notes)
     )
 }
@@ -601,6 +683,7 @@ amos_compute_simple_slopes <- function(
 #' @param ci_level Numeric confidence level (default 95)
 #' @param group_labels Optional character vector of group labels
 #' @param control_vars Optional character vector of control variable columns to ignore
+#' @param exclude_upstream Optional character vector of additional upstream variables (e.g. pure moderators W) to exclude from 2nd-stage IMM
 #' @return data.frame with group, stage, med_path, moderator, imm, se, z, pvalue, ci_lower, ci_upper, verdict
 amos_compute_modmed <- function(
     fit,
@@ -608,7 +691,8 @@ amos_compute_modmed <- function(
     edges_df,
     ci_level = 95,
     group_labels = character(0),
-    control_vars = character(0)
+    control_vars = character(0),
+    exclude_upstream = character(0)
 ) {
     empty_df <- data.frame(
         group = character(0), stage = character(0), med_path = character(0),
@@ -638,7 +722,8 @@ amos_compute_modmed <- function(
     }
 
     # Ignore interaction terms when looking for upstream X0 or downstream Y2 mediators
-    is_mod_term <- function(nm) grepl("^Mod_.+_x_.+$", nm)
+    is_mod_term <- function(nm) grepl("^Mod_(.+_x_.+|int_[0-9]+)$", nm)
+    all_exclude_up <- unique(c(as.character(control_vars), as.character(exclude_upstream)))
 
     eval_imm <- function(g_lbl, stage_lbl, med_desc, mod_nm, p_a, p_b) {
         if (!isTRUE(p_a$found) || !isTRUE(p_b$found)) return(NULL)
@@ -679,7 +764,12 @@ amos_compute_modmed <- function(
         g_lbl <- resolve_grp(g)
         for (sp in mod_specs) {
             # 1st-stage moderated mediation: X -> M (sp$y = M) moderated by W, followed by M -> Y2
-            downstream <- unique(edges_df$to[edges_df$from == sp$y & edges_df$to != sp$x & !is_mod_term(edges_df$to)])
+            downstream <- unique(edges_df$to[
+                edges_df$from == sp$y &
+                edges_df$to != sp$x &
+                edges_df$to != sp$w &
+                !is_mod_term(edges_df$to)
+            ])
             for (y2 in downstream) {
                 key <- paste("1st", g, sp$x, sp$y, y2, sp$w, sep = "|||")
                 if (key %in% seen_keys) next
@@ -703,7 +793,7 @@ amos_compute_modmed <- function(
                 edges_df$from != sp$y &
                 edges_df$from != sp$w &
                 !is_mod_term(edges_df$from) &
-                !(edges_df$from %in% control_vars)
+                !(edges_df$from %in% all_exclude_up)
             ])
             for (x0 in upstream) {
                 key <- paste("2nd", g, x0, sp$x, sp$y, sp$w, sep = "|||")
@@ -730,7 +820,7 @@ amos_compute_modmed <- function(
 
 #' Render pure-R `grid` Simple Slopes Interaction Plot
 #'
-#' @param state List(x, y, w, group_label, b_w, int_est, int_z, int_p, sd_x, slopes_df)
+#' @param state List(x, y, w, group_label, b_w, int_est, int_z, int_p, sd_x, slopes_df, centered, x_mean)
 amos_render_moderation_plot <- function(state) {
     grid::grid.newpage()
     grid::grid.rect(gp = grid::gpar(fill = "#FFFFFF", col = NA))
@@ -746,14 +836,24 @@ amos_render_moderation_plot <- function(state) {
     sl <- state$slopes_df
     sd_x <- if (!is.null(state$sd_x) && is.finite(state$sd_x) && state$sd_x > 0) state$sd_x else 1.0
     b_w <- if (!is.null(state$b_w) && is.finite(state$b_w)) state$b_w else 0.0
+    is_centered <- if (is.null(state$centered)) TRUE else isTRUE(state$centered)
+    x_mean_disp <- if (!is_centered && !is.null(state$x_mean) && is.finite(state$x_mean)) state$x_mean else 0.0
 
     xs <- c(-sd_x, sd_x)
     x_ticks <- c(-sd_x, 0, sd_x)
-    x_tick_labels <- c(
-        sprintf("-1 SD\n(%.2f)", -sd_x),
-        "Mean\n(0.00)",
-        sprintf("+1 SD\n(%.2f)", sd_x)
-    )
+    x_tick_labels <- if (is_centered) {
+        c(
+            sprintf("-1 SD\n(%.2f)", -sd_x),
+            "Mean\n(0.00)",
+            sprintf("+1 SD\n(%.2f)", sd_x)
+        )
+    } else {
+        c(
+            sprintf("-1 SD\n(%.2f)", x_mean_disp - sd_x),
+            sprintf("Mean\n(%.2f)", x_mean_disp),
+            sprintf("+1 SD\n(%.2f)", x_mean_disp + sd_x)
+        )
+    }
 
     # Relative predicted Outcome Y across X levels for each moderator line
     line_ys <- lapply(seq_len(nrow(sl)), function(i) {
@@ -843,8 +943,13 @@ amos_render_moderation_plot <- function(state) {
     }
 
     # Axis titles
+    x_axis_lbl <- if (is_centered) {
+        paste0("Predictor: ", state$x, " (centered)")
+    } else {
+        paste0("Predictor: ", state$x)
+    }
     grid::grid.text(
-        label = paste0("Predictor: ", state$x, " (centered)"),
+        label = x_axis_lbl,
         x = grid::unit(0.5, "npc"), y = grid::unit(-0.175, "npc"),
         gp = grid::gpar(col = "#0F172A", fontsize = 9.5, fontface = "bold")
     )
@@ -890,14 +995,20 @@ amos_render_moderation_plot <- function(state) {
         )
     }
 
-    # Legend box (top-left inside plot area)
+    # Legend box (top-left inside plot area, dynamically sized so binary labels never clip)
+    leg_labels <- vapply(seq_len(nrow(sl)), function(i) {
+        sprintf("%s: B = %.2f%s", sl$level[i], sl$slope[i], stars_fn(sl$pvalue[i]))
+    }, character(1))
+    max_chars <- max(nchar(leg_labels), 12L)
+    box_w <- min(0.92, max(0.38, 0.12 + max_chars * 0.0145))
+
     leg_x <- 0.03
     leg_y_start <- 0.94
     leg_step <- 0.075
     box_h <- nrow(sl) * leg_step + 0.04
     grid::grid.rect(
         x = grid::unit(leg_x, "npc"), y = grid::unit(leg_y_start + 0.02, "npc"),
-        width = grid::unit(0.42, "npc"), height = grid::unit(box_h, "npc"),
+        width = grid::unit(box_w, "npc"), height = grid::unit(box_h, "npc"),
         just = c("left", "top"),
         gp = grid::gpar(fill = "#FFFFFF", col = "#CBD5E1", lwd = 0.9)
     )
@@ -909,9 +1020,8 @@ amos_render_moderation_plot <- function(state) {
             y = grid::unit(c(ly, ly), "npc"),
             gp = grid::gpar(col = cols[ci_idx], lwd = 2.2, lty = ltys[ci_idx])
         )
-        lbl_txt <- sprintf("%s: B = %.2f%s", sl$level[i], sl$slope[i], stars_fn(sl$pvalue[i]))
         grid::grid.text(
-            label = lbl_txt,
+            label = leg_labels[i],
             x = grid::unit(leg_x + 0.10, "npc"), y = grid::unit(ly, "npc"),
             just = c("left", "center"),
             gp = grid::gpar(col = "#0F172A", fontsize = 8.0)

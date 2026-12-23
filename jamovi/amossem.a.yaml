@@ -2,7 +2,7 @@
 name: amossem
 title: AMOS-Style SEM
 menuGroup: AmosSEM
-version: '1.3.2'
+version: '1.4.0'
 jas: '1.2'
 
 options:
@@ -82,6 +82,33 @@ options:
     default: []
     template:
       type: Terms
+
+  - name: mediations
+    title: "One-Step Mediation (X → M → Y)"
+    type: Array
+    default: []
+    template:
+      type: Group
+      elements:
+        - name: predictor
+          type: Terms
+          title: Predictor (X)
+        - name: mediator
+          type: Terms
+          title: Mediator(s) (M)
+        - name: outcome
+          type: Terms
+          title: Outcome (Y)
+
+  - name: medDirect
+    title: Include Direct Path (X → Y)
+    type: Bool
+    default: true
+
+  - name: medBootstrap
+    title: Use Bootstrap CI for Mediation (Recommended)
+    type: Bool
+    default: false
 
   - name: moderations
     title: Moderation (Path X → Y Moderated by W)
@@ -170,7 +197,7 @@ options:
   - name: autoIndirect
     title: Compute Direct, Indirect & Total Effects (Mediation)
     type: Bool
-    default: false
+    default: true
 
   - name: definedParams
     title: Custom Defined Parameters (e.g. ab := a * b)

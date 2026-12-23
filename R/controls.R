@@ -18,14 +18,14 @@
 #' Format a variable name for display in tables, APA summary, and path diagram
 #'
 #' @param nm Character scalar raw variable / synthetic column name
-#' @param ctrl_display_map Named list mapping synthetic dummy column -> display label
+#' @param display_map Named list mapping synthetic column/term -> display label
 #' @return Character scalar formatted display label
-amos_format_var_display <- function(nm, ctrl_display_map = list()) {
+amos_format_var_display <- function(nm, display_map = list()) {
     s <- as.character(nm)
     if (!length(s)) return("")
     s <- s[1L]
-    if (!is.null(ctrl_display_map) && length(ctrl_display_map) > 0L && (s %in% names(ctrl_display_map))) {
-        return(as.character(ctrl_display_map[[s]]))
+    if (!is.null(display_map) && length(display_map) > 0L && (s %in% names(display_map))) {
+        return(as.character(display_map[[s]]))
     }
     if (grepl("^Mod_(.+)_x_(.+)$", s)) {
         return(sub("^Mod_(.+)_x_(.+)$", "\\1 × \\2", s))
@@ -52,6 +52,7 @@ amos_ascii_slug <- function(x) {
 #' @param covary_exog Logical: allow controls to covary with exogenous latent factors
 #' @param group_var Optional grouping variable name (excluded from controls)
 #' @param treat_ordered Logical: ordinal/WLSMV mode flag
+#' @param exclude_vars Optional character vector of variables used in mediation/moderation to skip
 #' @return List(data, paths, covariances, ctrl_cols, ctrl_orig, ctrl_targets, ctrl_display_map, notes)
 amos_prepare_controls <- function(
     data,
@@ -62,7 +63,8 @@ amos_prepare_controls <- function(
     control_target = "all_endo",
     covary_exog = TRUE,
     group_var = NULL,
-    treat_ordered = FALSE
+    treat_ordered = FALSE,
+    exclude_vars = character(0)
 ) {
     df <- as.data.frame(data)
     paths_aug <- if (is.null(paths)) list() else paths
@@ -135,8 +137,10 @@ amos_prepare_controls <- function(
         }
     }
 
-    is_mod_term <- function(nm) grepl("^Mod_.+_x_.+$", nm)
+    is_mod_term <- function(nm) grepl("^Mod_(.+_x_.+|int_[0-9]+)$", nm)
     endo_all <- unique(path_tos[!is_mod_term(path_tos)])
+    focal_froms <- unique(path_froms[!is_mod_term(path_froms)])
+    excl_clean <- unique(trimws(as.character(if (is.null(exclude_vars)) character(0) else exclude_vars)))
 
     if (length(endo_all) == 0L) {
         notes <- c(notes, paste0(
@@ -200,6 +204,14 @@ amos_prepare_controls <- function(
         }
         if (v %in% endo_all) {
             notes <- c(notes, paste0("Control variable '", v, "' is already an endogenous outcome in the structural model; skipped."))
+            next
+        }
+        if (v %in% focal_froms) {
+            notes <- c(notes, paste0("Control variable '", v, "' is already a focal predictor or moderator in the structural model; skipped to avoid collinearity."))
+            next
+        }
+        if (v %in% excl_clean) {
+            notes <- c(notes, paste0("Control variable '", v, "' is already used in a mediation or moderation specification; skipped to avoid collinearity."))
             next
         }
 

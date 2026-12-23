@@ -14,6 +14,7 @@
 #' @param std_lv Logical standardize latent variables
 #' @param has_regressions Logical append 5th level constraining structural regressions
 #' @param ordered_arg Logical treat observed indicators as ordered categorical
+#' @param has_latents Logical whether model contains latent factors (FALSE runs observed path invariance)
 #' @return data.frame with invariance comparison rows
 amos_run_invariance <- function(
     syntax,
@@ -23,19 +24,29 @@ amos_run_invariance <- function(
     missing = "listwise",
     std_lv = FALSE,
     has_regressions = FALSE,
-    ordered_arg = FALSE
+    ordered_arg = FALSE,
+    has_latents = TRUE
 ) {
-    levels_spec <- list(
-        list(name = "1. Configural (Unconstrained)", equal = character(0)),
-        list(name = "2. Metric (Equal Loadings)",    equal = c("loadings")),
-        list(name = "3. Scalar (Equal Intercepts)",  equal = c("loadings", "intercepts")),
-        list(name = "4. Strict (Equal Residuals)",   equal = c("loadings", "intercepts", "residuals"))
-    )
-    if (isTRUE(has_regressions)) {
-        levels_spec[[5L]] <- list(
-            name = "5. Structural (Equal Regressions)",
-            equal = c("loadings", "intercepts", "residuals", "regressions")
+    if (!isTRUE(has_latents) && isTRUE(has_regressions)) {
+        levels_spec <- list(
+            list(name = "1. Unconstrained",                           equal = character(0)),
+            list(name = "2. Equal Regressions",                       equal = c("regressions")),
+            list(name = "3. Equal Regressions + Intercepts",          equal = c("regressions", "intercepts")),
+            list(name = "4. Equal Regressions + Intercepts + Residuals", equal = c("regressions", "intercepts", "residuals"))
         )
+    } else {
+        levels_spec <- list(
+            list(name = "1. Configural (Unconstrained)", equal = character(0)),
+            list(name = "2. Metric (Equal Loadings)",    equal = c("loadings")),
+            list(name = "3. Scalar (Equal Intercepts)",  equal = c("loadings", "intercepts")),
+            list(name = "4. Strict (Equal Residuals)",   equal = c("loadings", "intercepts", "residuals"))
+        )
+        if (isTRUE(has_regressions)) {
+            levels_spec[[5L]] <- list(
+                name = "5. Structural (Equal Regressions)",
+                equal = c("loadings", "intercepts", "residuals", "regressions")
+            )
+        }
     }
 
     fits <- vector("list", length(levels_spec))
@@ -117,15 +128,27 @@ amos_run_invariance <- function(
             if (!is.na(cfi) && !is.na(prev_row$cfi)) d_cfi <- cfi - prev_row$cfi
             if (!is.na(rmsea) && !is.na(prev_row$rmsea)) d_rmsea <- rmsea - prev_row$rmsea
 
-            # Chen (2007) practical fit change criteria
-            cfi_ok <- is.na(d_cfi) || (d_cfi >= -0.010)
-            rmsea_ok <- is.na(d_rmsea) || (d_rmsea <= 0.015)
-            if (cfi_ok && rmsea_ok) {
-                verdict <- "Supported (ΔCFI ≥ -.010, ΔRMSEA ≤ .015)"
-            } else if (cfi_ok || rmsea_ok) {
-                verdict <- "Partial / Borderline"
+            # Chen (2007) practical fit change criteria with NA-safe fallback
+            if (is.na(d_cfi) && is.na(d_rmsea)) {
+                if (!is.na(d_pval)) {
+                    verdict <- if (d_pval >= 0.05) {
+                        "Supported (Δχ² p ≥ .05)"
+                    } else {
+                        "Not Supported (Δχ² p < .05)"
+                    }
+                } else {
+                    verdict <- "Unavailable"
+                }
             } else {
-                verdict <- "Not Supported"
+                cfi_ok <- is.na(d_cfi) || (d_cfi >= -0.010)
+                rmsea_ok <- is.na(d_rmsea) || (d_rmsea <= 0.015)
+                if (cfi_ok && rmsea_ok) {
+                    verdict <- "Supported (ΔCFI ≥ -.010, ΔRMSEA ≤ .015)"
+                } else if (cfi_ok || rmsea_ok) {
+                    verdict <- "Partial / Borderline"
+                } else {
+                    verdict <- "Not Supported"
+                }
             }
         }
 
