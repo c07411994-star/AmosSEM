@@ -576,20 +576,32 @@ amos_extract_residuals <- function(fit, threshold = 0.10, max_rows = 30L, group_
         stringsAsFactors = FALSE
     )
 
-    cor_res <- tryCatch(lavaan::residuals(fit, type = "cor"), error = function(e) NULL)
+    lr_res <- tryCatch(
+        suppressWarnings(lavaan::lavResiduals(fit, type = "cor.bollen")),
+        error = function(e) NULL
+    )
+    cor_res <- if (!is.null(lr_res)) lr_res else tryCatch(stats::residuals(fit, type = "cor"), error = function(e) NULL)
     if (is.null(cor_res)) return(empty_df)
-    std_res <- tryCatch(lavaan::residuals(fit, type = "standardized"), error = function(e) NULL)
+    std_res <- if (!is.null(lr_res)) lr_res else tryCatch(stats::residuals(fit, type = "standardized"), error = function(e) NULL)
 
-    extract_mat <- function(obj, key_name) {
-        if (is.list(obj) && (key_name %in% names(obj)) && is.matrix(obj[[key_name]])) {
-            return(list(obj[[key_name]]))
+    extract_mat <- function(obj, key_names) {
+        pick_key <- function(lst) {
+            for (kn in key_names) {
+                if ((kn %in% names(lst)) && is.matrix(lst[[kn]])) {
+                    return(lst[[kn]])
+                }
+            }
+            NULL
         }
         if (is.list(obj)) {
+            direct <- pick_key(obj)
+            if (!is.null(direct)) return(list(direct))
             out <- list()
             for (nm in names(obj)) {
                 el <- obj[[nm]]
-                if (is.list(el) && (key_name %in% names(el)) && is.matrix(el[[key_name]])) {
-                    out[[nm]] <- el[[key_name]]
+                if (is.list(el)) {
+                    m <- pick_key(el)
+                    if (!is.null(m)) out[[nm]] <- m
                 }
             }
             return(out)
@@ -597,8 +609,8 @@ amos_extract_residuals <- function(fit, threshold = 0.10, max_rows = 30L, group_
         list()
     }
 
-    cor_mats <- extract_mat(cor_res, "cov")
-    std_mats <- if (!is.null(std_res)) extract_mat(std_res, "cov") else list()
+    cor_mats <- extract_mat(cor_res, c("cov", "cor"))
+    std_mats <- if (!is.null(std_res)) extract_mat(std_res, c("cov.z", "cov")) else list()
     if (length(cor_mats) == 0L) return(empty_df)
 
     has_multi <- length(cor_mats) > 1L || length(group_labels) > 1L

@@ -2,9 +2,10 @@ name: AmosSEM R & Static Checks
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, v1.1-amossem ]
   pull_request:
-    branches: [ main, master ]
+    branches: [ main, master, v1.1-amossem ]
+  workflow_dispatch:
 
 jobs:
   verify:
@@ -129,6 +130,22 @@ jobs:
           AMOS_TEST_OUT: ci_artifacts
         shell: Rscript {0}
         run: |
+          ns_lines <- readLines("NAMESPACE", warn = FALSE)
+          for (ln in ns_lines) {
+            m <- regexec("^importFrom\\(([^,]+),\\s*([^)]+)\\)", trimws(ln))
+            parts <- regmatches(trimws(ln), m)[[1]]
+            if (length(parts) == 3L) {
+              pkg <- parts[2L]
+              sym <- parts[3L]
+              if (pkg %in% c("lavaan", "stats", "R6")) {
+                exps <- getNamespaceExports(pkg)
+                if (!(sym %in% exps)) {
+                  stop(sprintf("NAMESPACE error: '%s' is not exported by '%s'", sym, pkg))
+                }
+                cat(sprintf("[OK] Export verified: %s::%s\n", pkg, sym))
+              }
+            }
+          }
           for (f in list.files("R", pattern = "\\.R$", full.names = TRUE)) {
             parse(f)
             cat("[OK] Parsed:", f, "\n")
