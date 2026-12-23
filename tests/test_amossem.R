@@ -313,7 +313,16 @@ stopifnot(!any(grepl("^Mod_", rel_mod$latent)))
 slopes_lat <- amos_compute_simple_slopes(fit_mod_lat, mod_prep_lat$data, mod_prep_lat$mod_specs)
 print(slopes_lat[, c("path_label", "moderator", "level", "slope", "pvalue", "int_est", "int_p", "verdict")])
 stopifnot(nrow(slopes_lat) == 3L)
-stopifnot(!is.na(slopes_lat$int_p[1L]) && slopes_lat$int_p[1L] < 0.05)
+if (any(is.na(slopes_lat$se)) || any(is.na(slopes_lat$pvalue)) ||
+    is.na(slopes_lat$int_p[1L]) || slopes_lat$int_p[1L] >= 0.05) {
+    stop(sprintf(
+        "Test 7a failed: int_est=%.4f, int_z=%.3f, int_p=%s, slope_ses=%s, slope_ps=%s",
+        slopes_lat$int_est[1L], slopes_lat$int_z[1L],
+        as.character(slopes_lat$int_p[1L]),
+        paste(round(slopes_lat$se, 4), collapse = ","),
+        paste(round(slopes_lat$pvalue, 4), collapse = ",")
+    ))
+}
 
 # Render interaction plot PNG & latent moderation path diagram PNG
 png_mod_plot <- file.path(out_dir, "diagram_mod_latent.png")
@@ -360,6 +369,7 @@ stopifnot(lavaan::lavInspect(fit_mod_bin, "converged"))
 slopes_bin <- amos_compute_simple_slopes(fit_mod_bin, mod_prep_bin$data, mod_prep_bin$mod_specs)
 print(slopes_bin[, c("path_label", "moderator", "level", "slope", "pvalue", "verdict")])
 stopifnot(nrow(slopes_bin) == 2L)
+stopifnot(!any(is.na(slopes_bin$se)) && !any(is.na(slopes_bin$pvalue)))
 stopifnot(any(grepl("Branch_A", slopes_bin$level)) && any(grepl("Branch_B", slopes_bin$level)))
 
 # 7c. 1st-Stage Moderated Mediation (Support -> Engagement -> Performance, Support->Engagement moderated by Autonomy)
@@ -385,6 +395,7 @@ stopifnot(lavaan::lavInspect(fit_mm, "converged"))
 mm_df <- amos_compute_modmed(fit_mm, mod_prep_mm$mod_specs, built_mm$edges)
 print(mm_df)
 stopifnot(nrow(mm_df) >= 1L && any(mm_df$stage == "1st Stage"))
+stopifnot(!any(is.na(mm_df$se)) && !any(is.na(mm_df$pvalue)))
 cat("[PASS] Test 7 passed.\n")
 
 cat("\n[Test 8] 4-Latent-Factor CFA/SEM (Support, Engagement, Performance, Autonomy)...\n")

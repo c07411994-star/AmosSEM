@@ -389,6 +389,17 @@ amos_prepare_moderation <- function(
     )
 }
 
+#' Helper: extract parameter variance-covariance matrix reliably via lavaan::lavInspect
+#' (stats::vcov fails when lavaan is imported without being attached because lavaan only
+#' registers vcov as an S4 method, not an S3 method.)
+amos_extract_vcov <- function(fit) {
+    V <- tryCatch(lavaan::lavInspect(fit, "vcov"), error = function(e) NULL)
+    if (is.null(V)) return(NULL)
+    V_mat <- tryCatch(as.matrix(V), error = function(e) NULL)
+    if (is.null(V_mat) || !is.matrix(V_mat) || nrow(V_mat) == 0L) return(NULL)
+    V_mat
+}
+
 #' Helper: get parameter estimate, free-index, and vcov entry from partable + vcov
 amos_get_param_vcov <- function(pt, V, lhs, op, rhs, group_idx = 1L) {
     idx <- which(pt$lhs == lhs & pt$op == op & pt$rhs == rhs & pt$group == group_idx)
@@ -399,16 +410,19 @@ amos_get_param_vcov <- function(pt, V, lhs, op, rhs, group_idx = 1L) {
     est_val <- as.numeric(pt$est[row_i])
     free_i <- as.integer(pt$free[row_i])
     var_val <- 0
-    if (!is.null(V) && free_i > 0L && free_i <= nrow(V)) {
+    if (!is.null(V) && is.matrix(V) && free_i > 0L && free_i <= nrow(V)) {
         var_val <- as.numeric(V[free_i, free_i])
     } else if (free_i > 0L) {
         var_val <- NA_real_
+    }
+    if (free_i > 0L && is.na(var_val) && ("se" %in% names(pt)) && is.finite(pt$se[row_i])) {
+        var_val <- as.numeric(pt$se[row_i])^2
     }
     list(found = TRUE, est = est_val, free = free_i, var = var_val)
 }
 
 amos_get_cov_vcov <- function(V, free1, free2) {
-    if (is.null(V) || free1 <= 0L || free2 <= 0L) return(0)
+    if (is.null(V) || !is.matrix(V) || free1 <= 0L || free2 <= 0L) return(0)
     if (free1 > nrow(V) || free2 > ncol(V)) return(NA_real_)
     as.numeric(V[free1, free2])
 }
@@ -445,7 +459,7 @@ amos_compute_simple_slopes <- function(
     if (is.null(pt) || nrow(pt) == 0L) return(empty_df)
     if (!("group" %in% names(pt))) pt$group <- 1L
 
-    V <- tryCatch(stats::vcov(fit), error = function(e) NULL)
+    V <- amos_extract_vcov(fit)
     cov_lv_raw <- tryCatch(lavaan::lavInspect(fit, "cov.lv"), error = function(e) NULL)
 
     z_crit <- stats::qnorm(1 - (1 - ci_level / 100) / 2)
@@ -609,7 +623,7 @@ amos_compute_modmed <- function(
     if (is.null(pt) || nrow(pt) == 0L) return(empty_df)
     if (!("group" %in% names(pt))) pt$group <- 1L
 
-    V <- tryCatch(stats::vcov(fit), error = function(e) NULL)
+    V <- amos_extract_vcov(fit)
     z_crit <- stats::qnorm(1 - (1 - ci_level / 100) / 2)
     groups <- sort(unique(pt$group[pt$group > 0L]))
     if (length(groups) == 0L) groups <- 1L

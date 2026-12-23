@@ -41,9 +41,12 @@
 
 ## 安裝方式
 
-### 方式 A（推薦給一般使用者）：下載打包好的 `.jmo` 側載
-1. 前往 GitHub Actions 的 [Build jamovi Module (.jmo)](https://github.com/c07411994-star/AmosSEM/actions/workflows/build-jmo.yml) 下載對應系統的 `.jmo`（macOS `arm64` 或 Windows）。
-2. 打開 **jamovi** → 右上角 **`+`（Modules）** → **Manage installed** → **Sideload** → 選擇 `.jmo` 檔即可。
+### 方式 A（推薦給一般使用者）：直接下載打包好的 `.jmo` 側載（免裝 R！）
+1. 前往 [**GitHub Releases 最新版本下載頁**](https://github.com/c07411994-star/AmosSEM/releases/latest)。
+2. 打開 jamovi → 右上角 `⋮` → `About` 查看版號，並下載對應的 `.jmo` 檔（**不用解壓縮**）：
+   - **macOS Apple Silicon (M1–M4)**：`AmosSEM-macos-arm64-jamovi2.7.jmo`（jamovi 2.7.x）或 `AmosSEM-macos-arm64-jamovi28.jmo`（jamovi 28.x）
+   - **Windows 64-bit**：`AmosSEM-win-x64-jamovi2.7.jmo`（jamovi 2.7.x）或 `AmosSEM-win-x64-jamovi28.jmo`（jamovi 28.x）
+3. 打開 **jamovi** → 右上角 **`+`（Modules）** → **Manage installed** → **Sideload** → 選擇 `.jmo` 檔即可。
 
 ### 方式 B：從 R / RStudio 本機編譯安裝
 ```r

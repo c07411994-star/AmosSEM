@@ -5,97 +5,248 @@ on:
     branches: [ main, master, v1.1-amossem ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  build-macos-arm64:
-    runs-on: macos-14
-    timeout-minutes: 30
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            platform: macos-arm64
+            line: '2.7'
+          - os: macos-15
+            platform: macos-arm64
+            line: '28'
+          - os: windows-latest
+            platform: win-x64
+            line: '2.7'
+          - os: windows-latest
+            platform: win-x64
+            line: '28'
+
+    runs-on: ${{ matrix.os }}
+    name: Build (${{ matrix.platform }}, jamovi ${{ matrix.line }})
+    timeout-minutes: 35
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install jamovi-compiler (2.7 line)
+        if: matrix.line == '2.7'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --max-time 300 -H "Authorization: Bearer $GH_TOKEN" \
+            -o jamovi-compiler.tgz \
+            https://api.github.com/repos/jamovi/jamovi-compiler/tarball/master
+          npm install -g ./jamovi-compiler.tgz
 
       - name: Install jamovi (macOS arm64)
+        if: runner.os == 'macOS'
+        shell: bash
         run: |
-          brew install --cask jamovi
-          ls -la /Applications/jamovi.app || true
+          line="${{ matrix.line }}"
+          case "$line" in 2.7) ver="2.7.34.0" ;; *) ver="28.2.0.0" ;; esac
+          api="$(curl -fsSL --max-time 30 https://formulae.brew.sh/api/cask/jamovi.json | python3 -c 'import json,sys; print(json.load(sys.stdin).get("version",""))' 2>/dev/null || true)"
+          case "$api" in "$line".*) ver="$api" ;; esac
+          get() {
+            local tries="${2:-1}" n
+            for n in $(seq 1 "$tries"); do
+              [ "$n" = 1 ] || sleep 20
+              rm -f jamovi.dmg
+              curl -fsSL --max-time 900 -o jamovi.dmg "https://archives.jamovi.org/jamovi-$1-macos-arm64.dmg" \
+                && [ "$(stat -f %z jamovi.dmg)" -gt 5000000 ] && return 0
+            done
+            return 1
+          }
+          if ! get "$ver" 5; then
+            ok=0
+            for p in $(seq 45 -1 0); do
+              case "$line" in *.*) cand="$line.$p.0" ;; *) cand="$line.$p.0.0" ;; esac
+              if get "$cand" 1; then ver="$cand"; ok=1; break; fi
+            done
+            [ "$ok" = 1 ] || { echo "ERROR: no hosted jamovi macOS arm64 installer found on archives.jamovi.org"; exit 1; }
+          fi
+          echo "Using jamovi $ver ($(stat -f %z jamovi.dmg) bytes, arm64)"
+          mnt="$(hdiutil attach -nobrowse -readonly jamovi.dmg | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)"
+          rm -rf /Applications/jamovi.app
+          cp -R "$mnt/jamovi.app" /Applications/jamovi.app
+          hdiutil detach "$mnt" -quiet || true
+          test -d /Applications/jamovi.app || { echo "ERROR: jamovi.app missing after install"; exit 1; }
+          echo "JAMOVI_HOME=/Applications/jamovi.app" >> "$GITHUB_ENV"
+          echo "=== jamovi bundled R ==="
+          "/Applications/jamovi.app/Contents/Frameworks/R.framework/Versions/Current/Resources/bin/R" --version | head -1
 
-      - name: Set up R
-        uses: r-lib/actions/setup-r@v2
-        with:
-          use-public-rspm: true
-
-      - name: Install jmvtools & dependencies
-        shell: Rscript {0}
+      - name: Install jamovi (Windows x64)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 15
         run: |
-          options(timeout = 600)
-          install.packages(c("jmvcore", "R6", "lavaan"), repos = "https://cran.r-project.org")
-          install.packages("jmvtools", repos = c("https://repo.jamovi.org", "https://cran.r-project.org"), dependencies = TRUE)
-          stopifnot(requireNamespace("jmvtools", quietly = TRUE))
+          $ErrorActionPreference = "Stop"
+          function Get-Jamovi($v, $tries = 1) {
+            $url = "https://archives.jamovi.org/jamovi-$v-win-x64.exe"
+            for ($n = 1; $n -le $tries; $n++) {
+              if ($n -gt 1) { Start-Sleep -Seconds 20 }
+              Write-Host "Trying $url (attempt $n of $tries)"
+              Remove-Item jamovi-setup.exe -ErrorAction SilentlyContinue
+              & curl.exe -fsSL --max-time 900 -o jamovi-setup.exe $url
+              if ($LASTEXITCODE -eq 0 -and (Get-Item jamovi-setup.exe -ErrorAction SilentlyContinue).Length -gt 5000000) { return $true }
+            }
+            return $false
+          }
+          $line = "${{ matrix.line }}"
+          $ver = if ($line -eq "2.7") { "2.7.34.0" } else { "28.2.0.0" }
+          try {
+            $api = (Invoke-RestMethod -UseBasicParsing "https://formulae.brew.sh/api/cask/jamovi.json").version
+            if ($api -like "$line.*") { $ver = $api }
+          } catch {}
+          $ok = Get-Jamovi $ver 5
+          if (-not $ok) {
+            foreach ($p in 45..0) {
+              $cand = if ($line -match '\.') { "$line.$p.0" } else { "$line.$p.0.0" }
+              if (Get-Jamovi $cand 1) { $ver = $cand; $ok = $true; break }
+            }
+          }
+          if (-not $ok) { Write-Error "No hosted jamovi Windows installer found on archives.jamovi.org"; exit 1 }
+          Write-Host "Using jamovi $ver ($((Get-Item jamovi-setup.exe).Length) bytes)"
+          Start-Process -Wait -FilePath ".\jamovi-setup.exe" -ArgumentList '/S','/D=C:\jamovi'
+          $jhome = $null
+          foreach ($r in @("C:\jamovi", "$env:ProgramFiles\jamovi", "${env:ProgramFiles(x86)}\jamovi", "$env:LOCALAPPDATA\jamovi", "$env:ProgramData\jamovi")) {
+            if ($r -and (Test-Path (Join-Path $r "Frameworks\R\bin\x64\R.exe"))) { $jhome = $r; break }
+          }
+          if (-not $jhome) {
+            Write-Error "jamovi R.exe not found after install"
+            exit 1
+          }
+          Write-Host "jamovi home: $jhome"
+          & (Join-Path $jhome "Frameworks\R\bin\x64\R.exe") --version 2>&1 | Select-Object -First 1
+          "JAMOVI_HOME=$($jhome -replace '\\','/')" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
-      - name: Build AmosSEM .jmo package
-        shell: Rscript {0}
+      - name: Build .jmo package
+        shell: bash
         run: |
-          options(jamovi_home = "/Applications/jamovi.app")
-          jmvtools::check(home = "/Applications/jamovi.app")
-          jmvtools::prepare(pkg = ".", home = "/Applications/jamovi.app")
-          jmvtools::install(pkg = ".", home = "/Applications/jamovi.app")
+          rm -rf build dist && mkdir -p dist
+          echo "JAMOVI_HOME=$JAMOVI_HOME"
+          if [ "${{ matrix.line }}" = "2.7" ]; then
+            echo "node: $(node --version) | jmc: $(which jmc)"
+            jmc --build . --home "$JAMOVI_HOME" 2>&1
+          else
+            if [ "$RUNNER_OS" = "Windows" ]; then
+              RSCRIPT="$JAMOVI_HOME/Frameworks/R/bin/x64/Rscript.exe"
+              BASE_LIB="$JAMOVI_HOME/Resources/modules/base/R"
+              TMP_DIR="$(cygpath -m "$RUNNER_TEMP")"
+              LIB_SEP=";"
+            else
+              R_RES="$JAMOVI_HOME/Contents/Frameworks/R.framework/Versions/Current/Resources"
+              RSCRIPT="$R_RES/bin/Rscript"
+              BASE_LIB="$JAMOVI_HOME/Contents/Resources/modules/base/R"
+              TMP_DIR="$RUNNER_TEMP"
+              LIB_SEP=":"
+              export RHOME="$R_RES"
+            fi
+            export JMV_RLIB="$TMP_DIR/jmvtools-lib"
+            mkdir -p "$JMV_RLIB"
+            export R_LIBS="$JMV_RLIB$LIB_SEP$BASE_LIB"
+            for pkg in node jmvtools; do
+              "$RSCRIPT" -e "options(timeout = 600); install.packages('$pkg', repos = 'https://repo.jamovi.org', lib = Sys.getenv('JMV_RLIB'), type = 'source', dependencies = FALSE)"
+            done
+            JMC="$JMV_RLIB/jmvtools/node_modules/jamovi-compiler/index.js"
+            test -f "$JMC" || { echo "ERROR: jmvtools did not install its compiler at $JMC"; exit 1; }
+            if [ "$RUNNER_OS" = "Windows" ]; then
+              NODE_BIN="$JMV_RLIB/node/node.exe"
+            else
+              NODE_BIN="$JMV_RLIB/node/node-darwin/bin/node"
+            fi
+            if ! "$NODE_BIN" --version >/dev/null 2>&1; then
+              echo "Bundled node binary not runnable; falling back to runner node"
+              NODE_BIN="node"
+            fi
+            echo "jmvtools compiler: $JMC | node: $NODE_BIN $("$NODE_BIN" --version)"
+            "$NODE_BIN" "$JMC" --build . --home "$JAMOVI_HOME" 2>&1
+          fi
 
-      - name: Locate generated .jmo
+      - name: Verify and rename .jmo artifact
+        shell: bash
         run: |
-          mkdir -p dist
-          find . -maxdepth 4 -name "*.jmo" -exec cp {} dist/ \;
+          JMO="$(find . -maxdepth 2 -name '*.jmo' -type f | head -1)"
+          if [ -z "$JMO" ]; then
+            echo "ERROR: no .jmo produced"
+            exit 1
+          fi
+          echo "Inspecting: $JMO"
+          unzip -p "$JMO" "AmosSEM/jamovi.yaml" || true
+          unzip -l "$JMO" | grep -q "AmosSEM/R/AmosSEM" || { echo "ERROR: AmosSEM/R/AmosSEM missing from .jmo"; exit 1; }
+          OUT="dist/AmosSEM-${{ matrix.platform }}-jamovi${{ matrix.line }}.jmo"
+          cp "$JMO" "$OUT"
           ls -lh dist/
 
-      - name: Upload AmosSEM .jmo artifact (macOS arm64)
+      - name: Upload .jmo artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AmosSEM-macos-arm64-jmo
+          name: AmosSEM-${{ matrix.platform }}-jamovi${{ matrix.line }}
           path: dist/*.jmo
           if-no-files-found: error
 
-  build-windows:
-    runs-on: windows-latest
-    timeout-minutes: 30
+  release:
+    needs: build
+    if: github.event_name == 'push' && !cancelled()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install jamovi (Windows)
-        shell: pwsh
-        run: |
-          winget install --id jamovi.jamovi --silent --accept-package-agreements --accept-source-agreements
-          $paths = @("C:\Program Files\jamovi*", "$env:LOCALAPPDATA\Programs\jamovi*")
-          Get-ChildItem $paths -ErrorAction SilentlyContinue | Select-Object FullName
-
-      - name: Set up R
-        uses: r-lib/actions/setup-r@v2
+      - name: Download all built .jmo artifacts
+        uses: actions/download-artifact@v4
         with:
-          use-public-rspm: true
+          pattern: AmosSEM-*
+          merge-multiple: true
+          path: release-assets
 
-      - name: Install jmvtools & dependencies
-        shell: Rscript {0}
+      - name: Verify downloaded .jmo files
         run: |
-          options(timeout = 600)
-          install.packages(c("jmvcore", "R6", "lavaan"), repos = "https://cran.r-project.org")
-          install.packages("jmvtools", repos = c("https://repo.jamovi.org", "https://cran.r-project.org"), dependencies = TRUE)
-          stopifnot(requireNamespace("jmvtools", quietly = TRUE))
+          ls -lh release-assets/
+          test -n "$(find release-assets -maxdepth 1 -name '*.jmo' -print -quit)"
 
-      - name: Build AmosSEM .jmo package
-        shell: Rscript {0}
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          jmvtools::check()
-          jmvtools::prepare(pkg = ".")
-          jmvtools::install(pkg = ".")
+          VERSION="$(awk '/^Version:/ { print $2 }' DESCRIPTION)"
+          TAG="v${VERSION}"
+          cat << 'EOF' > release_notes.md
+          ### AmosSEM 自動打包安裝檔（免裝 R、直接側載！）
 
-      - name: Locate generated .jmo
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Get-ChildItem -Path . -Recurse -Depth 4 -Filter "*.jmo" | Copy-Item -Destination dist/ -Force
-          Get-ChildItem dist/
+          請依據你的電腦系統與 jamovi 版本（打開 jamovi → 右上角 `⋮` → `About` 查看版號）選擇對應檔案：
 
-      - name: Upload AmosSEM .jmo artifact (Windows)
-        uses: actions/upload-artifact@v4
-        with:
-          name: AmosSEM-windows-jmo
-          path: dist/*.jmo
-          if-no-files-found: error
+          | 電腦 / jamovi 版本 | 下載檔案 |
+          | :--- | :--- |
+          | **macOS Apple Silicon (M1/M2/M3/M4)** + jamovi **2.7.x** | `AmosSEM-macos-arm64-jamovi2.7.jmo` |
+          | **macOS Apple Silicon (M1/M2/M3/M4)** + jamovi **28.x** | `AmosSEM-macos-arm64-jamovi28.jmo` |
+          | **Windows (64-bit)** + jamovi **2.7.x** | `AmosSEM-win-x64-jamovi2.7.jmo` |
+          | **Windows (64-bit)** + jamovi **28.x** | `AmosSEM-win-x64-jamovi28.jmo` |
+
+          #### 3 步驟安裝
+          1. 下載上方對應的 `.jmo` 檔案（**不用解壓縮**）。
+          2. 打開 **jamovi** → 右上角 **`+`（Modules）** → **Manage installed** → **Sideload**。
+          3. 選擇下載好的 `.jmo` 檔，重新啟動 jamovi 即可在上方選單看到 **AmosSEM**！
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/*.jmo --clobber
+          else
+            gh release create "$TAG" release-assets/*.jmo \
+              --target "$GITHUB_SHA" \
+              --title "AmosSEM ${TAG}" \
+              --notes-file release_notes.md
+          fi
