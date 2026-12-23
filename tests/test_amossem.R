@@ -57,7 +57,8 @@ stopifnot(length(built$first_order_latents) == 3L)
 stopifnot(length(built$second_order_latents) == 0L)
 stopifnot(length(built$observed_indicators) == 11L)
 
-# Check Unicode safe quoting
+# Check Unicode safe quoting (bare Unicode/CJK identifiers stay unquoted for lavaan)
+stopifnot(amos_safe_var("壓力") == "壓力")
 stopifnot(amos_safe_var("滿意度 1") == "`滿意度 1`")
 stopifnot(amos_safe_var("x1") == "x1")
 

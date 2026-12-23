@@ -9,7 +9,9 @@
 amos_safe_var <- function(name) {
     nm <- trimws(as.character(name))
     if (!nzchar(nm)) return("")
-    if (grepl("^[A-Za-z.][A-Za-z0-9._]*$", nm)) {
+    # lavaan's tokenizer accepts bare Unicode letters/digits/underscore/dot
+    # ([_.[:alpha:]][_.[:alnum:]]*) and rejects backticks around them.
+    if (grepl("^[_.[:alpha:]][_.[:alnum:]]*$", nm)) {
         return(nm)
     }
     paste0("`", gsub("`", "", nm, fixed = TRUE), "`")
