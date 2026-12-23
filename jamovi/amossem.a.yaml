@@ -2,7 +2,7 @@
 name: amossem
 title: AMOS-Style SEM
 menuGroup: AmosSEM
-version: '1.1.0'
+version: '1.2.0'
 jas: '1.2'
 
 options:
@@ -32,13 +32,86 @@ options:
           permitted:
             - numeric
 
+  - name: obsVars
+    title: Observed SEM Variables (Optional: Observed X / Y / Moderator W)
+    type: Variables
+    suggested:
+      - continuous
+      - ordinal
+      - nominal
+    permitted:
+      - numeric
+      - factor
+    default: []
+
   - name: doNotRun
     title: Pause auto-run while editing model
     type: Bool
     default: false
 
+  - name: structuralModels
+    title: Structural Model (Outcome ← Predictors)
+    type: Array
+    default: []
+    template:
+      type: Terms
+
+  - name: moderations
+    title: Moderation (Path X → Y Moderated by W)
+    type: Array
+    default: []
+    template:
+      type: Group
+      elements:
+        - name: predictor
+          type: Terms
+          title: Predictor (X)
+        - name: outcome
+          type: Terms
+          title: Outcome (Y)
+        - name: moderator
+          type: Terms
+          title: Moderator (W)
+
+  - name: modMethod
+    title: Latent Interaction Method
+    type: List
+    options:
+      - name: double_mean
+        title: Product Indicators — Double-Mean Centering (Recommended)
+      - name: composite
+        title: Composite / Mean-Score Interaction (Fast)
+    default: double_mean
+
+  - name: modCentering
+    title: Auto Mean-Center Predictor (X) & Moderator (W)
+    type: Bool
+    default: true
+
+  - name: showSimpleSlopes
+    title: Simple Slopes Table (-1 SD, Mean, +1 SD) & Moderated Mediation
+    type: Bool
+    default: true
+
+  - name: showModPlot
+    title: Simple Slopes Interaction Plot
+    type: Bool
+    default: true
+
+  - name: modPlotIndex
+    title: Moderation Index to Plot
+    type: Integer
+    min: 1
+    max: 20
+    default: 1
+
+  - name: covPairs
+    title: Covariances / Error Correlations (Drag Pairs)
+    type: Pairs
+    default: []
+
   - name: paths
-    title: Structural Paths (Regressions)
+    title: Advanced Labeled Structural Paths (Optional)
     type: Array
     default: []
     template:
@@ -55,7 +128,7 @@ options:
           title: Parameter Label (Optional)
 
   - name: covariances
-    title: Covariances / Error Correlations
+    title: Advanced Manual Covariances (Optional)
     type: Array
     default: []
     template:

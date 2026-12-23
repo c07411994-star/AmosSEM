@@ -43,8 +43,8 @@ amos_compute_reliability <- function(fit, data, group_var = NULL, group_labels =
     if (nrow(load_all) == 0L) return(empty_df)
 
     all_latents <- unique(load_all$lhs)
-    # First-order loadings: rhs is observed (not another latent)
-    load_fo <- load_all[!(load_all$rhs %in% all_latents), , drop = FALSE]
+    # First-order loadings: rhs is observed (not another latent); exclude synthetic interaction latents
+    load_fo <- load_all[!(load_all$rhs %in% all_latents) & !grepl("^Mod_.+_x_.+$", load_all$lhs), , drop = FALSE]
     if (nrow(load_fo) == 0L) return(empty_df)
 
     has_group <- !is.null(group_var) && nzchar(as.character(group_var)) && (group_var %in% names(data))
@@ -740,6 +740,7 @@ amos_classify_mediation <- function(direct_row, ind_row, total_row = NULL, ci_us
 #' @param disc_df data.frame from amos_compute_discriminant (or NULL)
 #' @param reg_df data.frame of structural regressions (or NULL)
 #' @param ind_df data.frame of indirect/mediation rows with med_class (or NULL)
+#' @param slopes_df data.frame from amos_compute_simple_slopes() (or NULL)
 #' @return Character HTML snippet
 amos_generate_apa <- function(
     fit_vals,
@@ -751,7 +752,8 @@ amos_generate_apa <- function(
     rel_df = NULL,
     disc_df = NULL,
     reg_df = NULL,
-    ind_df = NULL
+    ind_df = NULL,
+    slopes_df = NULL
 ) {
     fmt_p <- function(p) {
         if (is.null(p) || is.na(p)) return("<i>p</i> = NA")
@@ -839,8 +841,9 @@ amos_generate_apa <- function(
         if (nrow(sig_reg) > 0L) {
             n_show <- min(nrow(sig_reg), 6L)
             descs <- vapply(seq_len(n_show), function(i) {
+                rhs_disp <- gsub("^Mod_(.+)_x_(.+)$", "\\1 × \\2", sig_reg$rhs[i])
                 paste0(
-                    sig_reg$rhs[i], " &rarr; ", sig_reg$lhs[i],
+                    rhs_disp, " &rarr; ", sig_reg$lhs[i],
                     " (&beta; = ", fmt_d3(sig_reg$std.all[i]),
                     ", <i>B</i> = ", fmt_d2(sig_reg$est[i]),
                     ", ", fmt_p(sig_reg$pvalue[i]), ")"
@@ -871,8 +874,28 @@ amos_generate_apa <- function(
                 )
             }, character(1))
             parts <- c(parts, paste0(
-                "<p style='margin:0;'>Mediation analysis: ",
+                "<p style='margin:0 0 6px 0;'>Mediation analysis: ",
                 paste(mdescs, collapse = "; "), ".</p>"
+            ))
+        }
+    }
+
+    # Moderation summary (unique significant interactions)
+    if (!is.null(slopes_df) && nrow(slopes_df) > 0L) {
+        uniq_idx <- !duplicated(paste(slopes_df$group, slopes_df$mod_index, sep = "|||"))
+        mods_u <- slopes_df[uniq_idx & !is.na(slopes_df$int_p) & slopes_df$int_p < 0.05, , drop = FALSE]
+        if (nrow(mods_u) > 0L) {
+            s_descs <- vapply(seq_len(min(nrow(mods_u), 4L)), function(i) {
+                paste0(
+                    mods_u$moderator[i], " moderated ", mods_u$path_label[i],
+                    " (interaction <i>B</i> = ", fmt_d2(mods_u$int_est[i]),
+                    ", <i>z</i> = ", fmt_d2(mods_u$int_z[i]),
+                    ", ", fmt_p(mods_u$int_p[i]), ")"
+                )
+            }, character(1))
+            parts <- c(parts, paste0(
+                "<p style='margin:0;'>Moderation analysis: ",
+                paste(s_descs, collapse = "; "), ".</p>"
             ))
         }
     }

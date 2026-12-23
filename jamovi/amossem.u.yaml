@@ -14,13 +14,14 @@ children:
       - ordinal
     permitted:
       - numeric
+      - factor
     children:
       - type: TargetLayoutBox
         label: Latent Variables (Measurement Model)
         children:
           - type: ListBox
             name: factors
-            height: large
+            height: largest
             addButton: Add Latent Factor
             events:
               listItemAdded: './amossem.events::onFactorAdded'
@@ -47,6 +48,18 @@ children:
                   isTarget: true
                   height: auto
                   ghostText: drag indicators here
+                  events:
+                    listItemAdded: './amossem.events::onFactorChanged'
+                    listItemRemoved: './amossem.events::onFactorChanged'
+      - type: TargetLayoutBox
+        label: Observed SEM Variables (Optional: Observed X / Y / Moderator W)
+        children:
+          - type: VariablesListBox
+            name: obsVars
+            height: small
+            isTarget: true
+            events:
+              change: './amossem.events::onObsVarsChanged'
       - type: TargetLayoutBox
         label: Grouping Variable (Multi-Group)
         children:
@@ -55,6 +68,8 @@ children:
             maxItemCount: 1
             isTarget: true
             itemDropBehaviour: overwrite
+            events:
+              change: './amossem.events::onGroupVarChanged'
 
   - type: LayoutBox
     margin: large
@@ -68,80 +83,171 @@ children:
     collapsed: false
     stretchFactor: 1
     children:
-      - type: TargetLayoutBox
-        label: Directed Paths (Predictor → Outcome)
+      - type: LayoutBox
+        margin: large
+        stretchFactor: 1
         children:
-          - type: ListBox
-            name: paths
-            height: large
-            addButton: Add Path
-            selectable: true
-            templateName: linreg-block-template
-            template:
-              type: LayoutBox
-              margin: normal
-              style: inline
-              children:
-                - type: TextBox
-                  name: pathFrom
-                  valueKey:
-                    - from
-                  label: From
-                  format: string
-                  width: small
-                  ghostText: e.g. F1
-                - type: TextBox
-                  name: pathTo
-                  valueKey:
-                    - to
-                  label: To
-                  format: string
-                  width: small
-                  ghostText: e.g. F2
-                - type: TextBox
-                  name: pathLabel
-                  valueKey:
-                    - label
-                  label: Label
-                  format: string
-                  width: small
-                  ghostText: opt. (a)
+          - type: Supplier
+            name: pathSupplier
+            label: Defined Factors & Variables
+            format: term
+            persistentItems: true
+            stretchFactor: 1
+            events:
+              update: './amossem.events::onUpdate_pathSupplier'
+              change: './amossem.events::onChange_pathSupplier'
+            children:
+              - type: TargetLayoutBox
+                label: Outcome ← Predictors (Leave empty if Exogenous)
+                children:
+                  - type: ListBox
+                    name: structuralModels
+                    height: largest
+                    selectable: true
+                    templateName: linreg-block-template
+                    template:
+                      type: LayoutBox
+                      margin: normal
+                      targetArea: true
+                      children:
+                        - type: TargetLayoutBox
+                          label: Outcome
+                          name: blockName
+                          stretchFactor: 1
+                          margin: normal
+                          children:
+                            - type: ListBox
+                              name: blockList
+                              isTarget: true
+                              valueFilter: unique
+                              height: auto
+                              ghostText: drag predictors here
+                              events:
+                                change: './amossem.events::onChange_structuralModels'
+                              template:
+                                type: TermLabel
+
+  - type: CollapseBox
+    label: Moderation (Path X → Y Moderated by W)
+    collapsed: false
+    stretchFactor: 1
+    children:
+      - type: LayoutBox
+        margin: large
+        stretchFactor: 1
+        children:
+          - type: Supplier
+            name: modSupplier
+            label: Defined Factors & Variables
+            format: term
+            persistentItems: true
+            stretchFactor: 1
+            events:
+              update: './amossem.events::onUpdate_modSupplier'
+            children:
+              - type: TargetLayoutBox
+                label: One-Step Moderation (Drag X, Y, W — Auto-adds X, W & X×W → Y)
+                children:
+                  - type: ListBox
+                    name: moderations
+                    height: large
+                    addButton: Add Moderation (X → Y by W)
+                    selectable: true
+                    events:
+                      listItemAdded: './amossem.events::onModAdded'
+                    templateName: linreg-block-template
+                    template:
+                      type: LayoutBox
+                      margin: normal
+                      children:
+                        - type: TargetLayoutBox
+                          label: Predictor (X)
+                          children:
+                            - type: ListBox
+                              name: modX
+                              valueKey:
+                                - predictor
+                              maxItemCount: 1
+                              isTarget: true
+                              itemDropBehaviour: overwrite
+                              height: smallest
+                              ghostText: drag X
+                              template:
+                                type: TermLabel
+                        - type: TargetLayoutBox
+                          label: Outcome (Y)
+                          children:
+                            - type: ListBox
+                              name: modY
+                              valueKey:
+                                - outcome
+                              maxItemCount: 1
+                              isTarget: true
+                              itemDropBehaviour: overwrite
+                              height: smallest
+                              ghostText: drag Y
+                              template:
+                                type: TermLabel
+                        - type: TargetLayoutBox
+                          label: Moderated by (W)
+                          children:
+                            - type: ListBox
+                              name: modW
+                              valueKey:
+                                - moderator
+                              maxItemCount: 1
+                              isTarget: true
+                              itemDropBehaviour: overwrite
+                              height: smallest
+                              ghostText: drag W
+                              template:
+                                type: TermLabel
+      - type: ComboBox
+        name: modMethod
+      - type: CheckBox
+        name: modCentering
+      - type: CheckBox
+        name: showSimpleSlopes
+      - type: CheckBox
+        name: showModPlot
+      - type: LayoutBox
+        margin: large
+        children:
+          - type: TextBox
+            name: modPlotIndex
+            format: number
+            enable: (showModPlot)
 
   - type: CollapseBox
     label: Covariances & Error Correlations (↔)
     collapsed: true
     stretchFactor: 1
     children:
-      - type: TargetLayoutBox
-        label: Undirected Covariances (Var 1 ↔ Var 2)
+      - type: VariableSupplier
+        name: covSupplier
+        populate: manual
+        persistentItems: true
+        stretchFactor: 1
+        events:
+          change: './amossem.events::onChange_covSupplier'
+          update: './amossem.events::onUpdate_covSupplier'
         children:
-          - type: ListBox
-            name: covariances
-            height: large
-            addButton: Add Covariance
-            selectable: true
-            templateName: linreg-block-template
-            template:
-              type: LayoutBox
-              margin: normal
-              style: inline
-              children:
-                - type: TextBox
-                  name: covVar1
-                  valueKey:
-                    - var1
-                  label: Variable 1
-                  format: string
-                  width: medium
-                  ghostText: e.g. y1
-                - type: TextBox
-                  name: covVar2
-                  valueKey:
-                    - var2
-                  label: Variable 2
-                  format: string
-                  width: medium
-                  ghostText: e.g. y5
+          - type: TargetLayoutBox
+            label: Select Pairs (Select 2 items & click →)
+            children:
+              - type: VariablesListBox
+                name: covPairs
+                fullRowSelect: true
+                isTarget: true
+                columns:
+                  - name: i1
+                    stretchFactor: 1
+                    template:
+                      type: VariableLabel
+                  - name: i2
+                    stretchFactor: 1
+                    template:
+                      type: VariableLabel
 
   - type: CollapseBox
     label: Mediation & Indirect Effects
@@ -301,10 +407,78 @@ children:
             enable: (showDiagram)
 
   - type: CollapseBox
-    label: Advanced / Custom lavaan Syntax
+    label: Advanced / Custom Syntax & Labeled Paths
     collapsed: true
     stretchFactor: 1
     children:
+      - type: TargetLayoutBox
+        label: Advanced Labeled Structural Paths (Optional)
+        children:
+          - type: ListBox
+            name: paths
+            height: large
+            addButton: Add Labeled Path
+            selectable: true
+            templateName: linreg-block-template
+            template:
+              type: LayoutBox
+              margin: normal
+              style: inline
+              children:
+                - type: TextBox
+                  name: pathFrom
+                  valueKey:
+                    - from
+                  label: From
+                  format: string
+                  width: small
+                  ghostText: e.g. F1
+                - type: TextBox
+                  name: pathTo
+                  valueKey:
+                    - to
+                  label: To
+                  format: string
+                  width: small
+                  ghostText: e.g. F2
+                - type: TextBox
+                  name: pathLabel
+                  valueKey:
+                    - label
+                  label: Label
+                  format: string
+                  width: small
+                  ghostText: opt. (a)
+      - type: TargetLayoutBox
+        label: Advanced Manual Covariances (Optional)
+        children:
+          - type: ListBox
+            name: covariances
+            height: large
+            addButton: Add Manual Covariance
+            selectable: true
+            templateName: linreg-block-template
+            template:
+              type: LayoutBox
+              margin: normal
+              style: inline
+              children:
+                - type: TextBox
+                  name: covVar1
+                  valueKey:
+                    - var1
+                  label: Variable 1
+                  format: string
+                  width: medium
+                  ghostText: e.g. y1
+                - type: TextBox
+                  name: covVar2
+                  valueKey:
+                    - var2
+                  label: Variable 2
+                  format: string
+                  width: medium
+                  ghostText: e.g. y5
       - type: TextBox
         name: customSyntax
         label: Extra lavaan Lines (Optional)

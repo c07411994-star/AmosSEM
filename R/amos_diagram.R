@@ -629,7 +629,12 @@ amos_render_diagram <- function(state) {
             amos_draw_rect(nd$x, nd$y, nd$rx, nd$ry, fill = pal$obs_fill, border = pal$obs_border, lwd = 1.4)
         }
 
-        disp_name <- if (nchar(nm) > 14L) paste0(substr(nm, 1L, 12L), "..") else nm
+        pretty_nm <- if (grepl("^Mod_(.+)_x_(.+)$", nm)) {
+            sub("^Mod_(.+)_x_(.+)$", "\\1 × \\2", nm)
+        } else {
+            nm
+        }
+        disp_name <- if (nchar(pretty_nm) > 16L) paste0(substr(pretty_nm, 1L, 14L), "..") else pretty_nm
         grid::grid.text(
             label = disp_name,
             x = grid::unit(nd$x, "npc"),

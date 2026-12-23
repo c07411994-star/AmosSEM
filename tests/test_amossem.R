@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM v1.1.0: Comprehensive Verification Test Suite (run with R + lavaan)
+# AmosSEM v1.2.0: Comprehensive Verification Test Suite (run with R + lavaan)
 # Tests:
 #   1. Model syntax builder + automatic mediation + 2nd-order CFA syntax
 #   2. Full SEM + Mediation + Standardized CIs + Zhao et al. (2010) classification
@@ -9,12 +9,15 @@
 #   4. Reliability (alpha, CR, AVE) & Discriminant Validity (Fornell-Larcker, HTMT)
 #   5. Diagnostics: Univariate & Mardia normality, Mahalanobis d^2 outliers,
 #      local residual misfit, and APA 7th draft summary
-#   6. Edge cases: seType = "default" with MLR, Heywood check, doNotRun logic
+#   6. Edge cases: seType = "default" with MLR, multi-group reliability
+#   7. One-Step Moderation: Latent×Latent DMC, Latent×Binary, 1st-stage ModMed IMM
+#   8. 4-Latent-Factor CFA/SEM (Support, Engagement, Performance, Autonomy)
 # ==============================================================================
 
 source("R/model_builder.R")
 source("R/invariance.R")
 source("R/psychometrics.R")
+source("R/moderation.R")
 source("R/amos_diagram.R")
 
 stopifnot(requireNamespace("lavaan", quietly = TRUE))
@@ -150,7 +153,7 @@ stopifnot(nrow(inv_cfa) == 4L)
 
 demo_df <- utils::read.csv("data/amos_demo.csv", stringsAsFactors = FALSE)
 demo_df$Group <- as.factor(demo_df$Group)
-stopifnot(nrow(demo_df) == 300L && ncol(demo_df) == 13L)
+stopifnot(nrow(demo_df) == 300L && ncol(demo_df) == 16L)
 
 demo_built <- amos_build_model(
     factors = list(
@@ -271,4 +274,155 @@ amos_render_diagram(list(
 grDevices::dev.off()
 stopifnot(file.exists(png_demo) && file.info(png_demo)$size > 1000)
 
-cat("[PASS] Test 6 passed.\n\n=== ALL 6 AmosSEM v1.1.0 TESTS PASSED SUCCESSFULLY! ===\n")
+cat("[PASS] Test 6 passed.\n")
+
+cat("\n[Test 7] One-Step Zero-Jargon Moderation (Latent×Latent DMC, Binary, ModMed IMM)...\n")
+# 7a. Latent Support x Latent Autonomy -> Performance (double_mean + OptionTerms list format)
+base_factors_mod <- list(
+    list(label = "Support",     vars = c("s1", "s2", "s3", "s4")),
+    list(label = "Autonomy",    vars = c("w1", "w2", "w3")),
+    list(label = "Performance", vars = c("p1", "p2", "p3", "p4"))
+)
+mod_prep_lat <- amos_prepare_moderation(
+    data = demo_df,
+    factors = base_factors_mod,
+    paths = list(),
+    moderations = list(list(
+        predictor = list("Support"),
+        outcome   = list("Performance"),
+        moderator = list("Autonomy")
+    )),
+    mod_method = "double_mean",
+    center = TRUE
+)
+stopifnot(length(mod_prep_lat$mod_specs) == 1L)
+stopifnot(length(mod_prep_lat$paths) == 3L) # auto-injected Support->Perf, Autonomy->Perf, Mod->Perf
+built_mod_lat <- amos_build_model(
+    factors = mod_prep_lat$factors,
+    paths   = mod_prep_lat$paths,
+    n_groups = 1L
+)
+fit_mod_lat <- lavaan::sem(built_mod_lat$syntax, data = mod_prep_lat$data)
+stopifnot(lavaan::lavInspect(fit_mod_lat, "converged"))
+
+# Reliability must skip synthetic Mod_Support_x_Autonomy latent factor!
+rel_mod <- amos_compute_reliability(fit_mod_lat, demo_df)
+stopifnot(nrow(rel_mod) == 3L)
+stopifnot(!any(grepl("^Mod_", rel_mod$latent)))
+
+slopes_lat <- amos_compute_simple_slopes(fit_mod_lat, mod_prep_lat$data, mod_prep_lat$mod_specs)
+print(slopes_lat[, c("path_label", "moderator", "level", "slope", "pvalue", "int_est", "int_p", "verdict")])
+stopifnot(nrow(slopes_lat) == 3L)
+stopifnot(!is.na(slopes_lat$int_p[1L]) && slopes_lat$int_p[1L] < 0.05)
+
+# Render interaction plot PNG & latent moderation path diagram PNG
+png_mod_plot <- file.path(out_dir, "diagram_mod_latent.png")
+pe_ml <- lavaan::parameterEstimates(fit_mod_lat, standardized = TRUE)
+bw_ml <- pe_ml$est[pe_ml$lhs == "Performance" & pe_ml$op == "~" & pe_ml$rhs == "Autonomy"][1L]
+clv_ml <- lavaan::lavInspect(fit_mod_lat, "cov.lv")
+grDevices::png(png_mod_plot, width = 960, height = 620, res = 130)
+amos_render_moderation_plot(list(
+    x = "Support", y = "Performance", w = "Autonomy", group_label = "",
+    b_w = bw_ml, int_est = slopes_lat$int_est[1L], int_z = slopes_lat$int_z[1L],
+    int_p = slopes_lat$int_p[1L], sd_x = sqrt(clv_ml["Support", "Support"]),
+    slopes_df = slopes_lat
+))
+grDevices::dev.off()
+stopifnot(file.exists(png_mod_plot) && file.info(png_mod_plot)$size > 1000)
+
+png_mod_path <- file.path(out_dir, "diagram_mod_path.png")
+grDevices::png(png_mod_path, width = 1100, height = 760, res = 130)
+amos_render_diagram(list(
+    pe = pe_ml, r2 = lavaan::lavInspect(fit_mod_lat, "r2"),
+    fit_badge = "Latent Moderation (Support × Autonomy → Performance)",
+    group_label = "",
+    opts = list(estimates = "std", layout = "lr", theme = "modern",
+                showErrors = TRUE, showR2 = TRUE, showSig = TRUE, dashNonSig = TRUE)
+))
+grDevices::dev.off()
+stopifnot(file.exists(png_mod_path) && file.info(png_mod_path)$size > 1000)
+
+# 7b. Latent Support x Binary Categorical Group (composite)
+mod_prep_bin <- amos_prepare_moderation(
+    data = demo_df,
+    factors = list(
+        list(label = "Support",     vars = c("s1", "s2", "s3", "s4")),
+        list(label = "Performance", vars = c("p1", "p2", "p3", "p4"))
+    ),
+    paths = list(),
+    moderations = list(list(predictor = "Support", outcome = "Performance", moderator = "Group")),
+    mod_method = "composite",
+    center = TRUE
+)
+built_mod_bin <- amos_build_model(factors = mod_prep_bin$factors, paths = mod_prep_bin$paths, n_groups = 1L)
+fit_mod_bin <- lavaan::sem(built_mod_bin$syntax, data = mod_prep_bin$data)
+stopifnot(lavaan::lavInspect(fit_mod_bin, "converged"))
+slopes_bin <- amos_compute_simple_slopes(fit_mod_bin, mod_prep_bin$data, mod_prep_bin$mod_specs)
+print(slopes_bin[, c("path_label", "moderator", "level", "slope", "pvalue", "verdict")])
+stopifnot(nrow(slopes_bin) == 2L)
+stopifnot(any(grepl("Branch_A", slopes_bin$level)) && any(grepl("Branch_B", slopes_bin$level)))
+
+# 7c. 1st-Stage Moderated Mediation (Support -> Engagement -> Performance, Support->Engagement moderated by Autonomy)
+mod_prep_mm <- amos_prepare_moderation(
+    data = demo_df,
+    factors = list(
+        list(label = "Support",     vars = c("s1", "s2", "s3", "s4")),
+        list(label = "Engagement",  vars = c("e1", "e2", "e3", "e4")),
+        list(label = "Performance", vars = c("p1", "p2", "p3", "p4")),
+        list(label = "Autonomy",    vars = c("w1", "w2", "w3"))
+    ),
+    paths = list(
+        list(from = "Engagement", to = "Performance", label = ""),
+        list(from = "Support",    to = "Performance", label = "")
+    ),
+    moderations = list(list(predictor = "Support", outcome = "Engagement", moderator = "Autonomy")),
+    mod_method = "composite",
+    center = TRUE
+)
+built_mm <- amos_build_model(factors = mod_prep_mm$factors, paths = mod_prep_mm$paths, n_groups = 1L)
+fit_mm <- lavaan::sem(built_mm$syntax, data = mod_prep_mm$data)
+stopifnot(lavaan::lavInspect(fit_mm, "converged"))
+mm_df <- amos_compute_modmed(fit_mm, mod_prep_mm$mod_specs, built_mm$edges)
+print(mm_df)
+stopifnot(nrow(mm_df) >= 1L && any(mm_df$stage == "1st Stage"))
+cat("[PASS] Test 7 passed.\n")
+
+cat("\n[Test 8] 4-Latent-Factor CFA/SEM (Support, Engagement, Performance, Autonomy)...\n")
+built_4f <- amos_build_model(
+    factors = list(
+        list(label = "Support",     vars = c("s1", "s2", "s3", "s4")),
+        list(label = "Engagement",  vars = c("e1", "e2", "e3", "e4")),
+        list(label = "Performance", vars = c("p1", "p2", "p3", "p4")),
+        list(label = "Autonomy",    vars = c("w1", "w2", "w3"))
+    ),
+    paths = list(
+        list(from = "Support",    to = "Engagement",  label = ""),
+        list(from = "Autonomy",   to = "Engagement",  label = ""),
+        list(from = "Engagement", to = "Performance", label = ""),
+        list(from = "Support",    to = "Performance", label = "")
+    ),
+    n_groups = 1L
+)
+fit_4f <- lavaan::sem(built_4f$syntax, data = demo_df)
+stopifnot(lavaan::lavInspect(fit_4f, "converged"))
+rel_4f <- amos_compute_reliability(fit_4f, demo_df)
+stopifnot(nrow(rel_4f) == 4L)
+stopifnot(all(rel_4f$cr > 0.70 & rel_4f$ave > 0.50))
+disc_4f <- amos_compute_discriminant(fit_4f, demo_df, rel_4f)
+stopifnot(nrow(disc_4f) == 6L)
+stopifnot(all(disc_4f$htmt < 0.85))
+
+png_4f <- file.path(out_dir, "diagram_4factors.png")
+grDevices::png(png_4f, width = 1100, height = 760, res = 130)
+amos_render_diagram(list(
+    pe = lavaan::parameterEstimates(fit_4f, standardized = TRUE),
+    r2 = lavaan::lavInspect(fit_4f, "r2"),
+    fit_badge = "4-Latent-Factor SEM (Support, Autonomy, Engagement, Performance)",
+    group_label = "",
+    opts = list(estimates = "std", layout = "lr", theme = "amos",
+                showErrors = TRUE, showR2 = TRUE, showSig = TRUE, dashNonSig = TRUE)
+))
+grDevices::dev.off()
+stopifnot(file.exists(png_4f) && file.info(png_4f)$size > 1000)
+
+cat("[PASS] Test 8 passed.\n\n=== ALL 8 AmosSEM v1.2.0 TESTS PASSED SUCCESSFULLY! ===\n")

@@ -383,6 +383,103 @@ items:
         title: Classification
         type: text
 
+  - name: simpleSlopesTable
+    title: Moderation Simple Slopes (X → Y across Levels of W)
+    type: Table
+    visible: (showSimpleSlopes)
+    columns:
+      - name: group
+        title: Group
+        type: text
+        visible: (groupVar)
+      - name: path_label
+        title: Path
+        type: text
+      - name: moderator
+        title: Moderator (W)
+        type: text
+      - name: level
+        title: Level of W
+        type: text
+      - name: w_val
+        title: W Value
+        type: number
+      - name: slope
+        title: Conditional Slope (B)
+        type: number
+      - name: se
+        title: S.E.
+        type: number
+      - name: z
+        title: z
+        type: number
+      - name: pvalue
+        title: p
+        type: number
+        format: zto,pvalue
+      - name: ci_lower
+        title: Lower
+        superTitle: CI
+        type: number
+      - name: ci_upper
+        title: Upper
+        superTitle: CI
+        type: number
+      - name: verdict
+        title: Effect
+        type: text
+
+  - name: modMedTable
+    title: Index of Moderated Mediation (Hayes, 2015)
+    type: Table
+    visible: (showSimpleSlopes)
+    columns:
+      - name: group
+        title: Group
+        type: text
+        visible: (groupVar)
+      - name: stage
+        title: Stage
+        type: text
+      - name: med_path
+        title: Mediation Path
+        type: text
+      - name: moderator
+        title: Moderator (W)
+        type: text
+      - name: imm
+        title: IMM
+        type: number
+      - name: se
+        title: S.E.
+        type: number
+      - name: z
+        title: z
+        type: number
+      - name: pvalue
+        title: p
+        type: number
+        format: zto,pvalue
+      - name: ci_lower
+        title: Lower
+        superTitle: CI
+        type: number
+      - name: ci_upper
+        title: Upper
+        superTitle: CI
+        type: number
+      - name: verdict
+        title: Assessment
+        type: text
+
+  - name: modPlot
+    title: Simple Slopes Interaction Plot
+    type: Image
+    width: 720
+    height: 460
+    renderFun: .plotModeration
+    visible: (showModPlot)
+
   - name: invarianceTable
     title: Multi-Group Measurement & Structural Invariance
     type: Table

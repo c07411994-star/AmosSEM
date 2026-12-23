@@ -7,7 +7,8 @@ on:
 
 jobs:
   build-macos-arm64:
-    runs-on: macos-latest
+    runs-on: macos-14
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -48,5 +49,53 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: AmosSEM-macos-arm64-jmo
+          path: dist/*.jmo
+          if-no-files-found: error
+
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install jamovi (Windows)
+        shell: pwsh
+        run: |
+          winget install --id jamovi.jamovi --silent --accept-package-agreements --accept-source-agreements
+          $paths = @("C:\Program Files\jamovi*", "$env:LOCALAPPDATA\Programs\jamovi*")
+          Get-ChildItem $paths -ErrorAction SilentlyContinue | Select-Object FullName
+
+      - name: Set up R
+        uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - name: Install jmvtools & dependencies
+        shell: Rscript {0}
+        run: |
+          options(timeout = 600)
+          install.packages(c("jmvcore", "R6", "lavaan"), repos = "https://cran.r-project.org")
+          install.packages("jmvtools", repos = c("https://repo.jamovi.org", "https://cran.r-project.org"), dependencies = TRUE)
+          stopifnot(requireNamespace("jmvtools", quietly = TRUE))
+
+      - name: Build AmosSEM .jmo package
+        shell: Rscript {0}
+        run: |
+          jmvtools::check()
+          jmvtools::prepare(pkg = ".")
+          jmvtools::install(pkg = ".")
+
+      - name: Locate generated .jmo
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Get-ChildItem -Path . -Recurse -Depth 4 -Filter "*.jmo" | Copy-Item -Destination dist/ -Force
+          Get-ChildItem dist/
+
+      - name: Upload AmosSEM .jmo artifact (Windows)
+        uses: actions/upload-artifact@v4
+        with:
+          name: AmosSEM-windows-jmo
           path: dist/*.jmo
           if-no-files-found: error

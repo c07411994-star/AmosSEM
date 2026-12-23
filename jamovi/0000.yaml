@@ -1,7 +1,7 @@
 ---
 title: AmosSEM
 name: AmosSEM
-version: 1.1.0
+version: 1.2.0
 jms: '1.0'
 authors:
   - AmosSEM Contributors
@@ -11,11 +11,14 @@ type: R
 description: >-
   AMOS-style Structural Equation Modeling (SEM) and Confirmatory Factor Analysis
   (CFA) for jamovi, powered by lavaan. Includes native GUI construction of
-  latent variables, structural paths, covariances, bootstrap mediation with
-  Zhao et al. (2010) classification, CR/AVE/alpha/Fornell-Larcker/HTMT
-  psychometrics, Mardia normality & Mahalanobis outlier diagnostics, 5-level
-  multi-group invariance testing, modification indices, APA 7th draft summary,
-  and pure-R AMOS-style path diagrams.
+  latent variables (with smooth scrolling for 4+ factors), structural paths,
+  one-step zero-jargon moderation (X → Y moderated by W with auto-centering,
+  product indicators, binary moderators, delta-method simple slopes, Hayes IMM
+  moderated mediation, and interaction plots), bootstrap mediation with Zhao et
+  al. (2010) classification, CR/AVE/alpha/Fornell-Larcker/HTMT psychometrics,
+  Mardia normality & Mahalanobis outlier diagnostics, 5-level multi-group
+  invariance testing, modification indices, APA 7th draft summary, and pure-R
+  AMOS-style path diagrams.
 analyses:
   - title: AMOS-Style SEM
     name: amossem
@@ -24,16 +27,18 @@ analyses:
     menuTitle: AMOS-Style SEM
     menuSubgroup: Structural Equation Modeling
     description: >-
-      Structural Equation Modeling and CFA with AMOS-style tables, CR/AVE/HTMT,
-      Mardia/Mahalanobis diagnostics, bootstrap mediation, 5-level invariance,
-      modification indices, APA 7th summary, and AMOS-style path diagrams.
+      Structural Equation Modeling and CFA with one-step moderation, simple
+      slopes, moderated mediation, CR/AVE/HTMT, Mardia/Mahalanobis diagnostics,
+      bootstrap mediation, 5-level invariance, modification indices, APA 7th
+      summary, and AMOS-style path diagrams.
 datasets:
-  - name: AmosSEM Demo (Mediation & Multi-Group)
+  - name: AmosSEM Demo (Mediation, Moderation & Multi-Group)
     path: amos_demo.csv
     description: >-
       Simulated 300-row organizational survey dataset (Branch_A / Branch_B) with
-      three latent factors (Support s1-s4, Engagement e1-e4, Performance p1-p4)
-      demonstrating mediation, reliability/validity, and mild outliers.
+      four latent factors (Support s1-s4, Engagement e1-e4, Performance p1-p4,
+      Autonomy w1-w3) demonstrating mediation, latent moderation, multi-group
+      invariance, reliability/validity, and mild outliers.
 usesNative: true
 minApp: 2.3.0
 ...
