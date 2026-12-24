@@ -55,7 +55,7 @@ children:
                     listItemAdded: './amossem.events::onFactorChanged'
                     listItemRemoved: './amossem.events::onFactorChanged'
       - type: TargetLayoutBox
-        label: "Observed Variables (Single-Item X, M, Y, W)"
+        label: "Observed Variables (X, M, Y, W)"
         children:
           - type: VariablesListBox
             name: obsVars
@@ -64,7 +64,7 @@ children:
             events:
               change: './amossem.events::onObsVarsChanged'
       - type: TargetLayoutBox
-        label: "Control Variables (Covariates — Auto-Applied)"
+        label: "Control Variables (Covariates)"
         children:
           - type: VariablesListBox
             name: controlVars
@@ -99,7 +99,7 @@ children:
         children:
           - type: Supplier
             name: pathSupplier
-            label: Defined Factors & Variables
+            label: Factors & Variables
             format: term
             persistentItems: true
             stretchFactor: 1
@@ -108,7 +108,7 @@ children:
               change: './amossem.events::onChange_pathSupplier'
             children:
               - type: TargetLayoutBox
-                label: "Outcome ← Predictors (Drag arrows into each outcome)"
+                label: "Outcome ← Predictors"
                 children:
                   - type: ListBox
                     name: structuralModels
@@ -156,7 +156,7 @@ children:
         children:
           - type: Supplier
             name: medSupplier
-            label: Defined Factors & Variables
+            label: Factors & Variables
             format: term
             persistentItems: true
             stretchFactor: 1
@@ -164,13 +164,13 @@ children:
               update: './amossem.events::onUpdate_medSupplier'
             children:
               - type: TargetLayoutBox
-                label: "One-Step Mediation (Drag X, M, Y — Auto-adds X → M → Y)"
+                label: "Drag X, M, Y (Auto-adds X → M → Y)"
                 children:
                   - type: ListBox
                     name: mediations
                     height: normal
-                    addButton: "+ Add Mediation (X → M → Y)"
-                    ghostText: "Click '+ Add Mediation' below, then drag X, M, Y"
+                    addButton: "+ Add Mediation"
+                    ghostText: "Click '+ Add Mediation', then drag X, M, Y"
                     showColumnHeaders: true
                     selectable: true
                     events:
@@ -190,7 +190,7 @@ children:
                           template:
                             type: TermLabel
                       - name: mediator
-                        label: Mediator(s) (M)
+                        label: Mediator (M)
                         stretchFactor: 1
                         template:
                           type: ListBox
@@ -198,7 +198,7 @@ children:
                           isTarget: true
                           valueFilter: unique
                           height: auto
-                          ghostText: "drag M (1 or more)"
+                          ghostText: "drag M (1+)"
                           template:
                             type: TermLabel
                       - name: outcome
@@ -213,33 +213,15 @@ children:
                           ghostText: drag Y
                           template:
                             type: TermLabel
-          - type: LayoutBox
-            stretchFactor: 1
+          - type: Label
+            label: Mediation Options
             children:
-              - type: LayoutBox
-                cell:
-                  column: 0
-                  row: 0
-                stretchFactor: 1
-                children:
-                  - type: Label
-                    label: Mediation Paths
-                    children:
-                      - type: CheckBox
-                        name: medDirect
-                      - type: CheckBox
-                        name: autoIndirect
-              - type: LayoutBox
-                cell:
-                  column: 1
-                  row: 0
-                stretchFactor: 1
-                children:
-                  - type: Label
-                    label: Significance Testing
-                    children:
-                      - type: CheckBox
-                        name: medBootstrap
+              - type: CheckBox
+                name: medDirect
+              - type: CheckBox
+                name: autoIndirect
+              - type: CheckBox
+                name: medBootstrap
 
   - type: CollapseBox
     label: "3. One-Step Moderation (X → Y by W)"
@@ -252,7 +234,7 @@ children:
         children:
           - type: Supplier
             name: modSupplier
-            label: Defined Factors & Variables
+            label: Factors & Variables
             format: term
             persistentItems: true
             stretchFactor: 1
@@ -260,13 +242,13 @@ children:
               update: './amossem.events::onUpdate_modSupplier'
             children:
               - type: TargetLayoutBox
-                label: "One-Step Moderation (Drag X, Y, W — Auto-adds X, W & X×W → Y)"
+                label: "Drag X, Y, W (Auto-adds X, W & X×W → Y)"
                 children:
                   - type: ListBox
                     name: moderations
                     height: normal
-                    addButton: "+ Add Moderation (X → Y by W)"
-                    ghostText: "Click '+ Add Moderation' below, then drag X, Y, W"
+                    addButton: "+ Add Moderation"
+                    ghostText: "Click '+ Add Moderation', then drag X, Y, W"
                     showColumnHeaders: true
                     selectable: true
                     events:
@@ -298,7 +280,7 @@ children:
                           template:
                             type: TermLabel
                       - name: moderator
-                        label: Moderated by (W)
+                        label: Moderator (W)
                         stretchFactor: 1
                         template:
                           type: ListBox
@@ -309,40 +291,23 @@ children:
                           ghostText: drag W
                           template:
                             type: TermLabel
-          - type: LayoutBox
-            stretchFactor: 1
+          - type: Label
+            label: Moderation Options
             children:
-              - type: LayoutBox
-                cell:
-                  column: 0
-                  row: 0
-                stretchFactor: 1
+              - type: ComboBox
+                name: modMethod
+              - type: CheckBox
+                name: modCentering
+              - type: CheckBox
+                name: showSimpleSlopes
+              - type: CheckBox
+                name: showModPlot
                 children:
-                  - type: Label
-                    label: Estimation
-                    children:
-                      - type: ComboBox
-                        name: modMethod
-                      - type: CheckBox
-                        name: modCentering
-              - type: LayoutBox
-                cell:
-                  column: 1
-                  row: 0
-                stretchFactor: 1
-                children:
-                  - type: Label
-                    label: Outputs
-                    children:
-                      - type: CheckBox
-                        name: showSimpleSlopes
-                      - type: CheckBox
-                        name: showModPlot
-                        children:
-                          - type: TextBox
-                            name: modPlotIndex
-                            format: number
-                            enable: (showModPlot)
+                  - type: TextBox
+                    name: modPlotIndex
+                    format: number
+                    width: small
+                    enable: (showModPlot)
 
   - type: CollapseBox
     label: "4. Covariances & Error Correlations (↔)"
@@ -359,7 +324,7 @@ children:
           update: './amossem.events::onUpdate_covSupplier'
         children:
           - type: TargetLayoutBox
-            label: "Correlated Errors / Covariances (Select 2 items & click →)"
+            label: "Select 2 items & click →"
             children:
               - type: VariablesListBox
                 name: covPairs
@@ -377,7 +342,7 @@ children:
                       type: VariableLabel
 
   - type: CollapseBox
-    label: "5. Multi-Group & Measurement Invariance"
+    label: "5. Multi-Group & Invariance"
     collapsed: true
     stretchFactor: 1
     children:
@@ -401,48 +366,39 @@ children:
         margin: large
         stretchFactor: 1
         children:
-          - type: LayoutBox
-            cell:
-              column: 0
-              row: 0
-            stretchFactor: 1
+          - type: Label
+            label: Estimator & Missing
             children:
-              - type: Label
-                label: Estimator & Missing
-                children:
-                  - type: ComboBox
-                    name: estimator
-                  - type: CheckBox
-                    name: treatOrdered
-                  - type: ComboBox
-                    name: missing
-                  - type: CheckBox
-                    name: stdLv
-          - type: LayoutBox
-            cell:
-              column: 1
-              row: 0
-            stretchFactor: 1
+              - type: ComboBox
+                name: estimator
+              - type: CheckBox
+                name: treatOrdered
+              - type: ComboBox
+                name: missing
+              - type: CheckBox
+                name: stdLv
+          - type: Label
+            label: Standard Errors & Bootstrap
             children:
-              - type: Label
-                label: Standard Errors & CI
-                children:
-                  - type: ComboBox
-                    name: seType
-                  - type: TextBox
-                    name: ciLevel
-                    format: number
-                  - type: TextBox
-                    name: bootSamples
-                    format: number
-                    enable: (seType:bootstrap || medBootstrap)
-                  - type: ComboBox
-                    name: bootCiType
-                    enable: (seType:bootstrap || medBootstrap)
-                  - type: TextBox
-                    name: bootSeed
-                    format: number
-                    enable: (seType:bootstrap || medBootstrap)
+              - type: ComboBox
+                name: seType
+              - type: TextBox
+                name: ciLevel
+                format: number
+                width: small
+              - type: TextBox
+                name: bootSamples
+                format: number
+                width: small
+                enable: (seType:bootstrap || medBootstrap)
+              - type: ComboBox
+                name: bootCiType
+                enable: (seType:bootstrap || medBootstrap)
+              - type: TextBox
+                name: bootSeed
+                format: number
+                width: small
+                enable: (seType:bootstrap || medBootstrap)
 
   - type: CollapseBox
     label: "7. Output, Psychometrics & Diagnostics"
@@ -460,7 +416,7 @@ children:
             stretchFactor: 1
             children:
               - type: Label
-                label: Model & Psychometrics
+                label: Model & Validity
                 children:
                   - type: CheckBox
                     name: showFit
@@ -493,6 +449,7 @@ children:
                       - type: TextBox
                         name: residThreshold
                         format: number
+                        width: small
                         enable: (showResiduals)
                   - type: CheckBox
                     name: showModIndices
@@ -500,6 +457,7 @@ children:
                       - type: TextBox
                         name: miThreshold
                         format: number
+                        width: small
                         enable: (showModIndices)
 
   - type: CollapseBox
@@ -513,39 +471,34 @@ children:
         children:
           - type: CheckBox
             name: showDiagram
-          - type: LayoutBox
-            stretchFactor: 1
+          - type: Label
+            label: Style & Layout
+            children:
+              - type: ComboBox
+                name: diagramEstimates
+                enable: (showDiagram)
+              - type: ComboBox
+                name: diagramLayout
+                enable: (showDiagram)
+              - type: ComboBox
+                name: diagramTheme
+                enable: (showDiagram)
+              - type: TextBox
+                name: diagramGroup
+                format: number
+                width: small
+                enable: (showDiagram && groupVar)
+          - type: Label
+            label: Display Elements
             children:
               - type: LayoutBox
-                cell:
-                  column: 0
-                  row: 0
                 stretchFactor: 1
                 children:
-                  - type: Label
-                    label: Style & Layout
-                    children:
-                      - type: ComboBox
-                        name: diagramEstimates
-                        enable: (showDiagram)
-                      - type: ComboBox
-                        name: diagramLayout
-                        enable: (showDiagram)
-                      - type: ComboBox
-                        name: diagramTheme
-                        enable: (showDiagram)
-                      - type: TextBox
-                        name: diagramGroup
-                        format: number
-                        enable: (showDiagram && groupVar)
-              - type: LayoutBox
-                cell:
-                  column: 1
-                  row: 0
-                stretchFactor: 1
-                children:
-                  - type: Label
-                    label: Display Elements
+                  - type: LayoutBox
+                    cell:
+                      column: 0
+                      row: 0
+                    stretchFactor: 1
                     children:
                       - type: CheckBox
                         name: diagramShowErrors
@@ -554,17 +507,23 @@ children:
                         name: diagramShowR2
                         enable: (showDiagram)
                       - type: CheckBox
+                        name: diagramShowControls
+                        enable: (showDiagram)
+                  - type: LayoutBox
+                    cell:
+                      column: 1
+                      row: 0
+                    stretchFactor: 1
+                    children:
+                      - type: CheckBox
                         name: diagramShowSig
                         enable: (showDiagram)
                       - type: CheckBox
                         name: diagramDashNonSig
                         enable: (showDiagram)
-                      - type: CheckBox
-                        name: diagramShowControls
-                        enable: (showDiagram)
 
   - type: CollapseBox
-    label: "9. Advanced (Custom Parameters, Labeled Paths & Syntax)"
+    label: "9. Advanced (Formulas & Syntax)"
     collapsed: true
     stretchFactor: 1
     children:
@@ -578,7 +537,7 @@ children:
               - type: ListBox
                 name: definedParams
                 height: normal
-                addButton: "+ Add Defined Parameter"
+                addButton: "+ Add Parameter"
                 selectable: true
                 templateName: linreg-block-template
                 template:
@@ -599,9 +558,9 @@ children:
                         - expr
                       label: Formula
                       format: string
-                      width: large
+                      width: normal
           - type: TargetLayoutBox
-            label: Advanced Labeled Structural Paths (Optional)
+            label: Labeled Structural Paths (Optional)
             children:
               - type: ListBox
                 name: paths
@@ -636,12 +595,12 @@ children:
                       format: string
                       width: small
           - type: TargetLayoutBox
-            label: Advanced Manual Covariances (Optional)
+            label: Manual Covariances (Optional)
             children:
               - type: ListBox
                 name: covariances
                 height: normal
-                addButton: "+ Add Manual Covariance"
+                addButton: "+ Add Covariance"
                 selectable: true
                 templateName: linreg-block-template
                 template:
@@ -653,18 +612,18 @@ children:
                       name: covVar1
                       valueKey:
                         - var1
-                      label: Variable 1
+                      label: Var 1
                       format: string
-                      width: normal
+                      width: small
                     - type: TextBox
                       name: covVar2
                       valueKey:
                         - var2
-                      label: Variable 2
+                      label: Var 2
                       format: string
-                      width: normal
+                      width: small
           - type: TextBox
             name: customSyntax
-            label: Extra lavaan Lines (Optional)
+            label: Extra lavaan Lines
             format: string
-            width: largest
+            width: large

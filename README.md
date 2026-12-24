@@ -1,11 +1,13 @@
-# AmosSEM v1.4.0 — AMOS-Style Structural Equation Modeling for jamovi
+# AmosSEM v1.4.1 — AMOS-Style Structural Equation Modeling for jamovi
 
 **AmosSEM** 是一套專為 **jamovi** 設計、以 **R (`lavaan`)** 為核心的 **AMOS 風格結構方程模型（SEM / Path Analysis / CFA）模組**。借鏡 `pathj` 最順手的「拖拉式路徑建構」，並內建 **無腦一步驟中介分析（One-Step Mediation `X → M → Y`）**、**無腦一步驟調節分析（One-Step Moderation `X → Y by W`）** 與 **一鍵控制變項（Control Variables / Covariates）**，同時以純 R + `lavaan` 實作完整信效度、常態／離群值診斷、多群組恆等性、**AMOS 風格路徑圖** 與 APA 7th 摘要草稿，無需安裝 `semPlot` 或 `semTools`。
 
 ---
 
-## v1.4.0 重大更新：無腦一步驟中介（`X → M → Y`）、`jus: '3.0'` 供應器徹底修復與路徑圖升級
+## v1.4.1 介面防出血優化 ＋ v1.4.0 重大更新：無腦一步驟中介（`X → M → Y`）與 `jus: '3.0'` 供應器修復
 
+- **v1.4.1 版面防出血優化（Zero-Overflow UI）**：
+  - 將 **`2. One-Step Mediation`**、**`3. One-Step Moderation`**、**`6. Estimation & Bootstrap`** 與 **`8. AMOS Path Diagram`** 中含下拉選單的過寬雙欄改為單欄垂直堆疊，並精簡全部選項、勾選框與下拉選單文字及數字框寬度，讓所有區塊都完整留在 jamovi 預設左側面板可視寬度內，不再水平裁切出血。
 - **全新「2. One-Step Mediation (`X → M → Y`)」無腦一步驟中介面板**：
   - 在 3 欄式表格直接拖入 **`Predictor (X)`**、**`Mediator(s) (M)`**、**`Outcome (Y)`**，支援 **單一中介**、**平行多重中介**（同一列拖入多個 `M`，系統自動依 Preacher & Hayes, 2008 / PROCESS Model 4 補上中介殘差共變 `M1 ~~ M2`，並計算 Specific Indirect、Total Indirect、`% Mediated` 與 Zhao et al., 2010 分類）以及 **序列中介**（多列串接自動去重追蹤）。
   - 內建 **`Include Direct Path (X → Y)`**（預設勾選；關閉時正確標示 `Direct Omitted` 不誤判為完全中介）、**`Use Bootstrap CI for Mediation`** 一鍵切換 Bootstrap 信賴區間，以及預設開啟的 **`Compute Indirect, Direct & Total Effects`**（無中介鏈時自動隱藏表格且不額外標註 `b_1*` 標籤）。
@@ -32,7 +34,7 @@
 
 ---
 
-## 核心使用者體驗亮點（v1.2.0 – v1.4.0）
+## 核心使用者體驗亮點（v1.2.0 – v1.4.1）
 
 1. **借鏡 `pathj` 的零打字拖拉建模（Zero-Typing Drag & Drop）**
    - 定義好 **Latent Variables**（及選填的 **Observed Variables**）後，右側 **1. Structural Paths (`Outcome ← Predictors`)**、**2. One-Step Mediation (`X → M → Y`)**、**3. One-Step Moderation (`X → Y by W`)** 與 **4. Covariances (`Select Pairs`)** 自動帶出所有因素與變項，直接拖拉或點選 `→` 即可，免手動打字。
@@ -44,9 +46,9 @@
 
 ---
 
-## 對標評測：IBM SPSS AMOS vs `jmv::cfa` vs `pathj` / `SEMLj` vs `AmosSEM v1.4.0`
+## 對標評測：IBM SPSS AMOS vs `jmv::cfa` vs `pathj` / `SEMLj` vs `AmosSEM v1.4.1`
 
-| 功能維度 | IBM SPSS AMOS | jamovi `jmv::cfa` | `pathj` / `SEMLj` | **AmosSEM v1.4.0** |
+| 功能維度 | IBM SPSS AMOS | jamovi `jmv::cfa` | `pathj` / `SEMLj` | **AmosSEM v1.4.1** |
 | :--- | :---: | :---: | :---: | :---: |
 | 一步驟中介分析（`X → M → Y`） | 手動拉線＋寫估計式 | ❌ | ⚠️ 需手動拉兩段並寫語法 | ✅ **拖拉 `X, M(多), Y` 一步自動完成**（含平行 `M1 ~~ M2`＋1-click Bootstrap＋Zhao 分類） |
 | 一鍵控制變項（Covariates） | 手動拉箭頭 | ❌ | 手動逐條設定 | ✅ **拖入一欄自動套用**（含自動虛擬編碼＋圖表一鍵隱藏） |

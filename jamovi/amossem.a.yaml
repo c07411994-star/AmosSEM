@@ -2,7 +2,7 @@
 name: amossem
 title: AMOS-Style SEM
 menuGroup: AmosSEM
-version: '1.4.0'
+version: '1.4.1'
 jas: '1.2'
 
 options:
@@ -33,7 +33,7 @@ options:
             - numeric
 
   - name: obsVars
-    title: "Observed SEM Variables (Optional: Observed X / Y / Moderator W)"
+    title: "Observed Variables (X, M, Y, W)"
     type: Variables
     suggested:
       - continuous
@@ -57,17 +57,17 @@ options:
     default: []
 
   - name: controlTarget
-    title: Apply Control Variables To
+    title: Apply Controls To
     type: List
     options:
       - name: all_endo
-        title: All Endogenous Variables (Mediators & Outcomes)
+        title: All Endogenous (M & Y)
       - name: outcomes_only
-        title: Final Outcomes Only (Terminal Y)
+        title: Final Outcomes Only (Y)
     default: all_endo
 
   - name: controlCovaryExog
-    title: Allow Controls to Covary with Exogenous Latents
+    title: Covary controls with exogenous latents
     type: Bool
     default: true
 
@@ -95,23 +95,23 @@ options:
           title: Predictor (X)
         - name: mediator
           type: Terms
-          title: Mediator(s) (M)
+          title: Mediator (M)
         - name: outcome
           type: Terms
           title: Outcome (Y)
 
   - name: medDirect
-    title: Include Direct Path (X → Y)
+    title: Include direct path (X → Y)
     type: Bool
     default: true
 
   - name: medBootstrap
-    title: Use Bootstrap CI for Mediation (Recommended)
+    title: Use Bootstrap CI (recommended)
     type: Bool
     default: false
 
   - name: moderations
-    title: Moderation (Path X → Y Moderated by W)
+    title: Moderation (X → Y by W)
     type: Array
     default: []
     template:
@@ -128,43 +128,43 @@ options:
           title: Moderator (W)
 
   - name: modMethod
-    title: Latent Interaction Method
+    title: Interaction Method
     type: List
     options:
       - name: double_mean
-        title: Product Indicators — Double-Mean Centering (Recommended)
+        title: Product Indicators (Double-Mean)
       - name: composite
-        title: Composite / Mean-Score Interaction (Fast)
+        title: Composite Mean-Score (Fast)
     default: double_mean
 
   - name: modCentering
-    title: Auto Mean-Center Predictor (X) & Moderator (W)
+    title: Auto mean-center X and W
     type: Bool
     default: true
 
   - name: showSimpleSlopes
-    title: Simple Slopes Table (-1 SD, Mean, +1 SD) & Moderated Mediation
+    title: Simple slopes (-1 SD, Mean, +1 SD) & IMM
     type: Bool
     default: true
 
   - name: showModPlot
-    title: Simple Slopes Interaction Plot
+    title: Simple slopes interaction plot
     type: Bool
     default: true
 
   - name: modPlotIndex
-    title: Moderation Index to Plot
+    title: Plot moderation #
     type: Integer
     min: 1
     max: 20
     default: 1
 
   - name: covPairs
-    title: Covariances / Error Correlations (Drag Pairs)
+    title: Covariances / Error Correlations
     type: Pairs
 
   - name: paths
-    title: Advanced Labeled Structural Paths (Optional)
+    title: Labeled Structural Paths (Optional)
     type: Array
     default: []
     template:
@@ -172,16 +172,16 @@ options:
       elements:
         - name: from
           type: String
-          title: Predictor (From)
+          title: From
         - name: to
           type: String
-          title: Outcome (To)
+          title: To
         - name: label
           type: String
-          title: Parameter Label (Optional)
+          title: Label
 
   - name: covariances
-    title: Advanced Manual Covariances (Optional)
+    title: Manual Covariances (Optional)
     type: Array
     default: []
     template:
@@ -189,18 +189,18 @@ options:
       elements:
         - name: var1
           type: String
-          title: Variable 1
+          title: Var 1
         - name: var2
           type: String
-          title: Variable 2
+          title: Var 2
 
   - name: autoIndirect
-    title: Compute Direct, Indirect & Total Effects (Mediation)
+    title: Auto-compute indirect & total effects
     type: Bool
     default: true
 
   - name: definedParams
-    title: Custom Defined Parameters (e.g. ab := a * b)
+    title: Custom Defined Parameters (:=)
     type: Array
     default: []
     template:
@@ -208,13 +208,13 @@ options:
       elements:
         - name: name
           type: String
-          title: Parameter Name
+          title: Name
         - name: expr
           type: String
           title: Formula
 
   - name: customSyntax
-    title: Additional lavaan Syntax (Optional)
+    title: Extra lavaan Syntax (Optional)
     type: String
     default: ''
 
@@ -229,25 +229,25 @@ options:
     default:
 
   - name: groupEqual
-    title: Cross-Group Equality Constraints
+    title: Equality Constraints
     type: List
     options:
       - name: none
-        title: None (Configural / Unconstrained)
+        title: None (Configural)
       - name: loadings
-        title: Equal Factor Loadings (Metric)
+        title: Equal Loadings (Metric)
       - name: intercepts
-        title: Equal Loadings + Intercepts (Scalar)
+        title: Loadings + Intercepts (Scalar)
       - name: residuals
-        title: Equal Loadings + Intercepts + Residuals (Strict)
+        title: Loadings + Intercepts + Residuals (Strict)
       - name: regressions
-        title: Equal Structural Paths (Regressions)
+        title: Equal Structural Paths
       - name: means
         title: Equal Latent Means
     default: none
 
   - name: runInvariance
-    title: Measurement Invariance Comparison (Configural → Strict / Structural)
+    title: Run invariance tests (Configural → Strict)
     type: Bool
     default: false
 
@@ -256,48 +256,48 @@ options:
     type: List
     options:
       - name: ML
-        title: ML (Maximum Likelihood - AMOS Default)
+        title: ML (Maximum Likelihood)
       - name: MLR
-        title: MLR (Robust ML / Yuan-Bentler)
+        title: MLR (Robust ML)
       - name: MLM
         title: MLM (Satorra-Bentler)
       - name: WLSMV
-        title: WLSMV (Weighted Least Squares - Ordinal)
+        title: WLSMV (Ordinal WLS)
       - name: ULS
-        title: ULS (Unweighted Least Squares)
+        title: ULS (Unweighted LS)
       - name: GLS
-        title: GLS (Generalized Least Squares)
+        title: GLS (Generalized LS)
       - name: DWLS
-        title: DWLS (Diagonally Weighted Least Squares)
+        title: DWLS (Diagonally WLS)
     default: ML
 
   - name: treatOrdered
-    title: Treat ordinal indicators as ordered categorical
+    title: Treat indicators as ordered categorical
     type: Bool
     default: false
 
   - name: missing
-    title: Missing Data Handling
+    title: Missing Data
     type: List
     options:
       - name: listwise
         title: Listwise Deletion
       - name: fiml
-        title: FIML (Full Information Maximum Likelihood)
+        title: FIML (Full Info ML)
       - name: fiml.x
-        title: FIML (Including Exogenous X)
+        title: FIML (Incl. Exogenous X)
     default: listwise
 
   - name: seType
-    title: Standard Errors & Confidence Intervals
+    title: Standard Errors
     type: List
     options:
       - name: default
-        title: Automatic (Matches Estimator)
+        title: Auto (Match Estimator)
       - name: standard
         title: Standard
       - name: robust.huber.white
-        title: Robust (Huber-White / Sandwich)
+        title: Robust (Huber-White)
       - name: robust.sem
         title: Robust SEM (Satorra-Bentler)
       - name: bootstrap
@@ -312,7 +312,7 @@ options:
     default: 1000
 
   - name: bootCiType
-    title: Bootstrap CI Type
+    title: Bootstrap CI
     type: List
     options:
       - name: perc
@@ -320,11 +320,11 @@ options:
       - name: bca.simple
         title: Bias-Corrected (BCa)
       - name: norm
-        title: Normal Approximation
+        title: Normal Approx.
     default: perc
 
   - name: bootSeed
-    title: Bootstrap Random Seed (0 = Random)
+    title: Random Seed (0 = Random)
     type: Integer
     min: 0
     max: 999999
@@ -338,142 +338,142 @@ options:
     default: 95
 
   - name: stdLv
-    title: Standardize Latent Variables (Var = 1 instead of Marker = 1)
+    title: Standardize latents (Var = 1)
     type: Bool
     default: false
 
   - name: showFit
-    title: Model Fit Summary (CMIN/DF, CFI, TLI, RMSEA, SRMR, GFI, AGFI)
+    title: Model Fit Indices
     type: Bool
     default: true
 
   - name: showEstimates
-    title: Parameter Estimates Tables (Unstd & Std)
+    title: Parameter Estimates
     type: Bool
     default: true
 
   - name: showR2
-    title: Squared Multiple Correlations (R²)
+    title: R² (Explained Var.)
     type: Bool
     default: true
 
   - name: showReliability
-    title: Reliability & Validity (CR, AVE, α, Fornell-Larcker, HTMT)
+    title: Reliability & Validity
     type: Bool
     default: true
 
   - name: showApa
-    title: APA 7th Style Results Summary
+    title: APA 7th Results Draft
     type: Bool
     default: true
 
   - name: showNormality
-    title: Normality & Mardia Multivariate Test (AMOS Style)
+    title: Normality & Mardia
     type: Bool
     default: false
 
   - name: showOutliers
-    title: Mahalanobis d² Multivariate Outliers (Top 15)
+    title: Mahalanobis Outliers
     type: Bool
     default: false
 
   - name: showResiduals
-    title: Standardized Residual Correlations (Local Misfit)
+    title: Residual Misfit
     type: Bool
     default: false
 
   - name: residThreshold
-    title: Correlation Residual Flag Threshold
+    title: Threshold
     type: Number
     min: 0
     max: 1
     default: 0.10
 
   - name: showModIndices
-    title: Modification Indices (MI & Par Change)
+    title: Modification Indices
     type: Bool
     default: false
 
   - name: miThreshold
-    title: MI Threshold (AMOS Default = 4.0)
+    title: MI Threshold
     type: Number
     min: 0
     max: 1000
     default: 4.0
 
   - name: showSyntax
-    title: Show Generated lavaan Syntax
+    title: lavaan Syntax
     type: Bool
     default: false
 
   - name: showDiagram
-    title: Display AMOS-Style Path Diagram
+    title: Display AMOS Path Diagram
     type: Bool
     default: true
 
   - name: diagramEstimates
-    title: Estimates on Diagram
+    title: Estimates
     type: List
     options:
       - name: std
-        title: Standardized Estimates
+        title: Standardized (β)
       - name: unstd
-        title: Unstandardized Estimates
+        title: Unstandardized (B)
       - name: both
         title: Both (Std / Unstd)
       - name: none
-        title: Model Structure Only
+        title: Structure Only
     default: std
 
   - name: diagramLayout
-    title: Diagram Orientation
+    title: Orientation
     type: List
     options:
       - name: lr
-        title: Left to Right (AMOS Classic)
+        title: Left to Right (AMOS)
       - name: tb
         title: Top to Bottom
     default: lr
 
   - name: diagramTheme
-    title: Diagram Color Theme
+    title: Theme
     type: List
     options:
       - name: amos
-        title: Classic AMOS (White & Black)
+        title: Classic AMOS
       - name: modern
         title: Modern Blue
       - name: bw
-        title: Publication Grayscale
+        title: Publication B&W
     default: amos
 
   - name: diagramShowErrors
-    title: Show Error / Disturbance Circles (e1, d1...)
+    title: Error circles (e / d)
     type: Bool
     default: true
 
   - name: diagramShowR2
-    title: Show R² on Endogenous Variables
+    title: R² badges
     type: Bool
     default: true
 
   - name: diagramShowSig
-    title: Show Significance Stars (*, **, ***)
+    title: Significance stars
     type: Bool
     default: true
 
   - name: diagramDashNonSig
-    title: Dashed Arrows for Non-Significant Paths (p ≥ .05)
+    title: Dash non-sig (p ≥ .05)
     type: Bool
     default: true
 
   - name: diagramShowControls
-    title: Show Control Variable Paths in Diagram
+    title: Control paths
     type: Bool
     default: false
 
   - name: diagramGroup
-    title: Group Index to Plot (Multi-Group)
+    title: Group Index
     type: Integer
     min: 1
     max: 20

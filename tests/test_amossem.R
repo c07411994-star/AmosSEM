@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM v1.4.0: Comprehensive Verification Test Suite (run with R + lavaan)
+# AmosSEM v1.4.1: Comprehensive Verification Test Suite (run with R + lavaan)
 # Tests:
 #   1. Model syntax builder + automatic mediation + 2nd-order CFA syntax
 #   2. Full SEM + Mediation + Standardized CIs + Zhao et al. (2010) classification
@@ -890,7 +890,7 @@ if (has_jmv && has_pkg) {
     stopifnot(grepl("Bootstrap", res_11g$modelInfo$content))
     cat("  [11g] OK\n")
 
-    cat("[PASS] Test 11 passed.\n\n=== ALL 11 AmosSEM v1.4.0 TESTS PASSED SUCCESSFULLY! ===\n")
+    cat("[PASS] Test 11 passed.\n\n=== ALL 11 AmosSEM v1.4.1 TESTS PASSED SUCCESSFULLY! ===\n")
 } else {
     cat("[SKIP] Tests 10-11 skipped (jmvcore or installed AmosSEM package not available locally).\n")
 }
