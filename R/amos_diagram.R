@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM: Pure R Grid AMOS-Style Path Diagram Renderer
+# easySEM: Pure R Grid AMOS-Style Path Diagram Renderer
 # Draws iconic AMOS diagrams (ovals for latents, rectangles for observed,
 # small e/d circles for residuals, straight regression/loading arrows,
 # curved double-headed covariance arcs, R^2 badges, and estimate labels)

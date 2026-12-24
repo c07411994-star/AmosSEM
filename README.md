@@ -1,6 +1,17 @@
-# AmosSEM v1.5.1 — AMOS-Style Structural Equation Modeling for jamovi
+# easySEM v1.6.0 — AMOS-Style Structural Equation Modeling for jamovi
 
-**AmosSEM** 是一套專為 **jamovi** 設計、以 **R (`lavaan`)** 為核心的 **AMOS 風格結構方程模型（SEM / Path Analysis / CFA）模組**。借鏡 `pathj` 最順手的「拖拉式路徑建構＋**全自動多重中介辨識**」，並內建 **自動平行中介殘差共變（`M1 ↔ M2`）**、**無腦一步驟調節分析（One-Step Moderation `X → Y by W`）** 與 **一鍵控制變項（Control Variables / Covariates）**，同時以純 R + `lavaan` 實作完整信效度、常態／離群值診斷、多群組恆等性（含次序資料 `thresholds` / `theta` 參數化）、**多核心 Bootstrap 平行加速與智慧結果快取**、**AMOS 風格路徑圖** 與 APA 7th 摘要草稿，無需安裝 `semPlot` 或 `semTools`。
+**easySEM** 是一套專為 **jamovi** 設計、以 **R (`lavaan`)** 為核心的 **AMOS 風格結構方程模型（SEM / Path Analysis / CFA）模組**。借鏡 `pathj` 最順手的「拖拉式路徑建構＋**全自動多重中介辨識**」，並內建 **自動平行中介殘差共變（`M1 ↔ M2`）**、**無腦一步驟調節分析（One-Step Moderation `X → Y by W`）** 與 **一鍵控制變項（Control Variables / Covariates）**，同時以純 R + `lavaan` 實作完整信效度、常態／離群值診斷、多群組恆等性（含次序資料 `thresholds` / `theta` 參數化）、**多核心 Bootstrap 平行加速與智慧結果快取**、**AMOS 風格路徑圖** 與 APA 7th 摘要草稿，無需安裝 `semPlot` 或 `semTools`。
+
+---
+
+## v1.6.0 改名為 easySEM
+
+- 套件原名 **AmosSEM**，自本版起改名為 **easySEM**；統計功能與 v1.5.1 相同。
+- jamovi 會將它視為新模組：請先移除 AmosSEM，再安裝 easySEM。
+- 以 AmosSEM 建立的 `.omv` 檔仍保留原有結果，但可能需要在 easySEM 重新設定分析才能重跑；若需重現舊分析，請保留舊版安裝檔。
+- R 指令由 `AmosSEM::amossem()` 改為 `easySEM::easysem()`。
+
+> AMOS、SPSS 為 IBM 的產品名稱。easySEM 是獨立開發的開源模組，與 IBM 無關，也未經其授權或背書。
 
 ---
 
@@ -83,7 +94,7 @@
    - **調節**：單欄垂直卡片拖入 `X`、`Y`、`W`，自動完成平均數中心化、雙重平均中心化配對乘積指標（Lin et al., 2010；Marsh et al., 2004）或合成交互項、二元類別 0/1 編碼、**Simple Slopes 條件斜率表**、**Hayes (2015) IMM 調節中介指數** 與純 R 交互作用圖。
    - **中介**：可在 Section `1.` 拖好路徑後直接全自動偵測所有單一／平行／序列中介（含 `M1 ~~ M2` 殘差共變與 1-click Bootstrap），亦可使用 Section `3.` 捷徑快速填寫 `X`、`M(多)`、`Y`。
 3. **修復 4 個以上潛在變項無法往下捲動（macOS）**
-   - 保留緊湊且可捲動的清單高度，並透過 `jamovi/js/amossem.events.js` 覆寫 jamovi macOS `.mac-scroll-fix` 捲動鎖定問題，常駐捲軸並於新增項目時自動捲動對焦。
+   - 保留緊湊且可捲動的清單高度，並透過 `jamovi/js/easysem.events.js` 覆寫 jamovi macOS `.mac-scroll-fix` 捲動鎖定問題，常駐捲軸並於新增項目時自動捲動對焦。
 
 ---
 
@@ -91,7 +102,7 @@
 
 以下依各模組公開原始碼整理（2026 年 12 月）；各工具持續更新，請以其最新版本為準。
 
-| 功能 | IBM SPSS AMOS | `pathj` | `SEMLj` | `jAMM` / `medmod` | **AmosSEM** |
+| 功能 | IBM SPSS AMOS | `pathj` | `SEMLj` | `jAMM` / `medmod` | **easySEM** |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | 潛在變項 SEM | ✅ | ❌（觀察變項路徑分析） | ✅ | ❌（觀察變項） | ✅ |
 | 間接效果 | ✅ | ✅ 自動 | ✅ 自動 | ✅ 自動 | ✅ 自動，附 Zhao et al. 分類 |
@@ -111,8 +122,8 @@
 ### 方式 A（推薦給一般使用者）：直接下載打包好的 `.jmo` 側載（免裝 R！）
 1. 前往 [**GitHub Releases 最新版本下載頁**](https://github.com/c07411994-star/AmosSEM/releases/latest)。
 2. 打開 jamovi → 右上角 `⋮` → `About` 查看版號，並下載對應的 `.jmo` 檔（**不用解壓縮**）：
-   - **macOS Apple Silicon (M1–M4)**：`AmosSEM-macos-arm64-jamovi2.7.jmo`（jamovi 2.7.x）或 `AmosSEM-macos-arm64-jamovi28.jmo`（jamovi 28.x）
-   - **Windows 64-bit**：`AmosSEM-win-x64-jamovi2.7.jmo`（jamovi 2.7.x）或 `AmosSEM-win-x64-jamovi28.jmo`（jamovi 28.x）
+   - **macOS Apple Silicon (M1–M4)**：`easySEM-macos-arm64-jamovi2.7.jmo`（jamovi 2.7.x）或 `easySEM-macos-arm64-jamovi28.jmo`（jamovi 28.x）
+   - **Windows 64-bit**：`easySEM-win-x64-jamovi2.7.jmo`（jamovi 2.7.x）或 `easySEM-win-x64-jamovi28.jmo`（jamovi 28.x）
 3. 打開 **jamovi** → 右上角 **`+`（Modules）** → **Manage installed** → **Sideload** → 選擇 `.jmo` 檔即可。
 
 ### 方式 B：從 R / RStudio 一行自動下載安裝（適合 macOS / Windows 開發或搶先體驗）
@@ -120,7 +131,7 @@
 options(timeout = 600)
 zip_file <- tempfile(fileext = ".zip")
 download.file("https://github.com/c07411994-star/AmosSEM/archive/refs/heads/v1.1-amossem.zip", zip_file)
-out_dir <- file.path(tempdir(), "AmosSEM_latest")
+out_dir <- file.path(tempdir(), "easySEM_latest")
 unlink(out_dir, recursive = TRUE)
 unzip(zip_file, exdir = out_dir)
 bm <- list.files(out_dir, pattern = "^build_module\\.R$", recursive = TRUE, full.names = TRUE)[1]
@@ -166,7 +177,7 @@ source("build_module.R")
 GitHub Actions CI（[`.github/workflows/r-check.yml`](.github/workflows/r-check.yml)）會於每次 push 自動執行 YAML 語法檢查、靜態一致性檢查、Node.js 前端 `jus: '3.0'` 事件測試、`NAMESPACE` 匯出驗證與完整 `lavaan` + `jmvcore` 整合測試：
 
 ```r
-source("tests/test_amossem.R")
+source("tests/test_easysem.R")
 ```
 
 ---

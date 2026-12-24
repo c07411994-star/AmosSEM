@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM: Zero-Jargon One-Step Mediation Engine (v1.4.0)
+# easySEM: Zero-Jargon One-Step Mediation Engine (v1.4.0)
 # Pure R (zero extra dependencies beyond base R + stats::sd + optional jmvcore).
 #
 # Users simply specify:  (Predictor X, Mediator(s) M, Outcome Y)

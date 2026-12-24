@@ -207,17 +207,17 @@ jobs:
               with zipfile.ZipFile(jmo, "r") as zf:
                   names = zf.namelist()
                   top_dirs = sorted({n.split("/")[0] for n in names if "/" in n})
-                  r_pkgs = sorted({n.split("/")[2] for n in names if n.startswith("AmosSEM/R/") and len(n.split("/")) >= 3})
+                  r_pkgs = sorted({n.split("/")[2] for n in names if n.startswith("easySEM/R/") and len(n.split("/")) >= 3})
                   print(f"Total entries: {len(names)}", flush=True)
                   print(f"Top-level dirs: {safe(top_dirs)}", flush=True)
-                  print(f"Bundled R packages under AmosSEM/R/: {safe(r_pkgs)}", flush=True)
-                  if "AmosSEM/jamovi.yaml" in names:
-                      print("--- AmosSEM/jamovi.yaml (key fields) ---", flush=True)
-                      yml_txt = zf.read("AmosSEM/jamovi.yaml").decode("utf-8", errors="replace")
+                  print(f"Bundled R packages under easySEM/R/: {safe(r_pkgs)}", flush=True)
+                  if "easySEM/jamovi.yaml" in names:
+                      print("--- easySEM/jamovi.yaml (key fields) ---", flush=True)
+                      yml_txt = zf.read("easySEM/jamovi.yaml").decode("utf-8", errors="replace")
                       for line in yml_txt.splitlines():
                           if line.startswith(("name:", "version:", "rVersion:", "minApp:")):
                               print(safe(line), flush=True)
-                  missing = [req for req in ("AmosSEM/jamovi.yaml", "AmosSEM/R/AmosSEM/DESCRIPTION") if req not in names]
+                  missing = [req for req in ("easySEM/jamovi.yaml", "easySEM/R/easySEM/DESCRIPTION") if req not in names]
                   if missing:
                       print(f"::error::Missing required entries in {safe(jmo)}: {safe(missing)}", flush=True)
                       print("::error::First 30 archive entries:", flush=True)
@@ -230,10 +230,10 @@ jobs:
                           for line in tail:
                               print(f"::error::  {safe(line)}", flush=True)
                       sys.exit(1)
-                  if "AmosSEM/R/lavaan/DESCRIPTION" in names:
-                      print("[OK] AmosSEM/R/lavaan/DESCRIPTION bundled.", flush=True)
+                  if "easySEM/R/lavaan/DESCRIPTION" in names:
+                      print("[OK] easySEM/R/lavaan/DESCRIPTION bundled.", flush=True)
                   else:
-                      print("::warning::AmosSEM/R/lavaan/DESCRIPTION not found inside .jmo (may be provided by base or missing).", flush=True)
+                      print("::warning::easySEM/R/lavaan/DESCRIPTION not found inside .jmo (may be provided by base or missing).", flush=True)
                   print("[OK] Verified required .jmo structure.", flush=True)
           except SystemExit:
               raise
@@ -241,14 +241,14 @@ jobs:
               print(f"::error::Verify failed ({type(exc).__name__}): {safe(exc)}", flush=True)
               sys.exit(1)
           PYEOF
-          OUT="dist/AmosSEM-${{ matrix.platform }}-jamovi${{ matrix.line }}.jmo"
+          OUT="dist/easySEM-${{ matrix.platform }}-jamovi${{ matrix.line }}.jmo"
           cp "$JMO" "$OUT"
           ls -lh dist/
 
       - name: Upload .jmo artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AmosSEM-${{ matrix.platform }}-jamovi${{ matrix.line }}
+          name: easySEM-${{ matrix.platform }}-jamovi${{ matrix.line }}
           path: dist/*.jmo
           if-no-files-found: error
 
@@ -265,7 +265,7 @@ jobs:
       - name: Download all built .jmo artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: AmosSEM-*
+          pattern: easySEM-*
           merge-multiple: true
           path: release-assets
 
@@ -281,27 +281,27 @@ jobs:
           VERSION="$(awk '/^Version:/ { print $2 }' DESCRIPTION)"
           TAG="v${VERSION}"
           cat << 'EOF' > release_notes.md
-          ### AmosSEM 自動打包安裝檔（免裝 R、直接側載！）
+          ### easySEM 自動打包安裝檔（免裝 R、直接側載！）
 
           請依據你的電腦系統與 jamovi 版本（打開 jamovi → 右上角 `⋮` → `About` 查看版號）選擇對應檔案：
 
           | 電腦 / jamovi 版本 | 下載檔案 |
           | :--- | :--- |
-          | **macOS Apple Silicon (M1/M2/M3/M4)** + jamovi **2.7.x** | `AmosSEM-macos-arm64-jamovi2.7.jmo` |
-          | **macOS Apple Silicon (M1/M2/M3/M4)** + jamovi **28.x** | `AmosSEM-macos-arm64-jamovi28.jmo` |
-          | **Windows (64-bit)** + jamovi **2.7.x** | `AmosSEM-win-x64-jamovi2.7.jmo` |
-          | **Windows (64-bit)** + jamovi **28.x** | `AmosSEM-win-x64-jamovi28.jmo` |
+          | **macOS Apple Silicon (M1/M2/M3/M4)** + jamovi **2.7.x** | `easySEM-macos-arm64-jamovi2.7.jmo` |
+          | **macOS Apple Silicon (M1/M2/M3/M4)** + jamovi **28.x** | `easySEM-macos-arm64-jamovi28.jmo` |
+          | **Windows (64-bit)** + jamovi **2.7.x** | `easySEM-win-x64-jamovi2.7.jmo` |
+          | **Windows (64-bit)** + jamovi **28.x** | `easySEM-win-x64-jamovi28.jmo` |
 
           #### 3 步驟安裝
           1. 下載上方對應的 `.jmo` 檔案（**不用解壓縮**）。
           2. 打開 **jamovi** → 右上角 **`+`（Modules）** → **Manage installed** → **Sideload**。
-          3. 選擇下載好的 `.jmo` 檔，重新啟動 jamovi 即可在上方選單看到 **AmosSEM**！
+          3. 選擇下載好的 `.jmo` 檔，重新啟動 jamovi 即可在上方選單看到 **easySEM**！
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/*.jmo --clobber
           else
             gh release create "$TAG" release-assets/*.jmo \
               --target "$GITHUB_SHA" \
-              --title "AmosSEM ${TAG}" \
+              --title "easySEM ${TAG}" \
               --notes-file release_notes.md
           fi

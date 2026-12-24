@@ -1,10 +1,10 @@
 # ==============================================================================
-# AmosSEM: Main jamovi Analysis Implementation (R6 Class) — v1.5.1
+# easySEM: Main jamovi Analysis Implementation (R6 Class) — v1.6.0
 # ==============================================================================
 
-amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
-    "amossemClass",
-    inherit = amossemBase,
+easysemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
+    "easysemClass",
+    inherit = easysemBase,
     private = list(
         .init = function() {
             ci_title <- paste0(self$options$ciLevel, "% CI")
@@ -399,7 +399,7 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 n_groups <- max(1L, length(group_labels))
             }
 
-            # Deterministic model_vars ordering matching jamovi/js/amossem.events.js:
+            # Deterministic model_vars ordering matching jamovi/js/easysem.events.js:
             # active_latents (factors with >= 1 indicator) + obsVars
             active_latents <- character(0)
             orig_indicators <- character(0)
@@ -459,7 +459,7 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 self$results$modMedTable$setVisible(FALSE)
                 self$results$modPlot$setVisible(FALSE)
                 self$results$modelInfo$setContent(private$.formatHtmlNotice(
-                    "AmosSEM — Editing Paused (Auto-Run Deferred)",
+                    "easySEM — Editing Paused (Auto-Run Deferred)",
                     paste0(
                         "<p style='margin:0;'>Estimation is paused while <b>Pause auto-run while editing model</b> is checked. ",
                         "Finish dragging latent indicators, structural paths, mediations, moderations, or control variables, then uncheck it to estimate the model.</p>"
@@ -527,11 +527,11 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 self$results$modMedTable$setVisible(FALSE)
                 self$results$modPlot$setVisible(FALSE)
                 self$results$modelInfo$setContent(private$.formatHtmlNotice(
-                    "AmosSEM v1.5.1 — Quick Start",
+                    "easySEM v1.6.0 — Quick Start",
                     paste0(
                         "<p style='margin:0;'>Build your model with zero-typing drag-and-drop on the left panel:</p>",
                         "<ul style='margin:6px 0 0 18px; padding:0;'>",
-                        "<li><b>1. Structural Paths &amp; Auto-Mediation (X &rarr; Y)</b>: Just drag predictors into each outcome (just like <i>pathj</i>). AmosSEM automatically detects <b>all simple, parallel, and serial multiple mediations</b>, adds parallel mediator covariances (M<sub>i</sub> &harr; M<sub>j</sub>), and offers 1-click multi-core Bootstrap CIs!</li>",
+                        "<li><b>1. Structural Paths &amp; Auto-Mediation (X &rarr; Y)</b>: Just drag predictors into each outcome (just like <i>pathj</i>). easySEM automatically detects <b>all simple, parallel, and serial multiple mediations</b>, adds parallel mediator covariances (M<sub>i</sub> &harr; M<sub>j</sub>), and offers 1-click multi-core Bootstrap CIs!</li>",
                         "<li><b>2. One-Step Moderation (X &rarr; Y by W)</b>: Drag X, Y, and W into the vertical card — auto-centers on the analysis sample &amp; creates X&times;W + Bootstrap/Delta Simple Slopes + Hayes IMM &amp; Dual-Stage (Model 58)!</li>",
                         "<li><b>3. Quick Mediation Shortcut (Optional)</b>: Prefer filling in X, M(1+), Y explicitly? Use the optional shortcut panel — both methods share the same engine.</li>",
                         "<li><b>Control Variables (Covariates)</b>: Drag demographic/control variables once — auto-applies to endogenous variables &amp; dummy-codes categories.</li>",

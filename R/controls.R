@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM: One-Click Control Variables (Covariates) Engine (v1.3.0)
+# easySEM: One-Click Control Variables (Covariates) Engine (v1.3.0)
 # Pure R (zero extra dependencies beyond base R + stats::sd + optional jmvcore).
 #
 # Users simply drag covariates (continuous or categorical, including Unicode/CJK

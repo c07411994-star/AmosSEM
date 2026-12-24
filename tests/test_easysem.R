@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM v1.5.1: Comprehensive Verification Test Suite (run with R + lavaan)
+# easySEM v1.6.0: Comprehensive Verification Test Suite (run with R + lavaan)
 # Tests:
 #   1. Model syntax builder + automatic mediation + 2nd-order CFA syntax
 #   2. Full SEM + Mediation + Standardized CIs + Zhao et al. (2010) classification
@@ -285,7 +285,7 @@ png_demo <- file.path(out_dir, "diagram_demo_sem.png")
 grDevices::png(png_demo, width = 1100, height = 760, res = 130)
 amos_render_diagram(list(
     pe = pe_demo, r2 = lavaan::lavInspect(fit_demo, "r2"),
-    fit_badge = sprintf("AmosSEM Demo  |  χ²(%d) = %.2f  |  CFI = %.3f  |  RMSEA = %.3f  |  SRMR = %.3f",
+    fit_badge = sprintf("easySEM Demo  |  χ²(%d) = %.2f  |  CFI = %.3f  |  RMSEA = %.3f  |  SRMR = %.3f",
                         as.integer(fm_demo[["df"]]), fm_demo[["chisq"]], fm_demo[["cfi"]],
                         fm_demo[["rmsea"]], fm_demo[["srmr"]]),
     group_label = "",
@@ -809,7 +809,7 @@ cat("  [15d] OK\n[PASS] Test 15 passed.\n")
 
 cat("\n[Test 10] Real jmvcore End-to-End Integration...\n")
 has_jmv <- requireNamespace("jmvcore", quietly = TRUE)
-has_pkg <- requireNamespace("AmosSEM", quietly = TRUE)
+has_pkg <- requireNamespace("easySEM", quietly = TRUE)
 if (identical(Sys.getenv("CI"), "true")) {
     stopifnot(has_jmv, has_pkg)
 }
@@ -817,19 +817,19 @@ if (has_jmv && has_pkg) {
     # 10a. Fresh empty launch (regression guard for private$.init() crash)
     # Use 0x0 data.frame() for zero-variable launch (avoids upstream jmvcore::select()
     # bug when length(varsRequired) == 0 && ncol(df) > 0), plus 300-row no-model launch.
-    res_empty <- AmosSEM::amossem(data = data.frame())
+    res_empty <- easySEM::easysem(data = data.frame())
     stopifnot(grepl("Quick Start", res_empty$modelInfo$content))
     stopifnot(!isTRUE(res_empty$simpleSlopesTable$visible))
     stopifnot(!isTRUE(res_empty$modMedTable$visible))
     stopifnot(!isTRUE(res_empty$modPlot$visible))
 
-    res_novars <- AmosSEM::amossem(data = demo_df, obsVars = "Age")
+    res_novars <- easySEM::easysem(data = demo_df, obsVars = "Age")
     stopifnot(grepl("Quick Start", res_novars$modelInfo$content))
     stopifnot(!isTRUE(res_novars$simpleSlopesTable$visible))
     cat("  [10a] OK\n")
 
     # 10b. Pause mode (doNotRun = TRUE) with syntax preview
-    res_pause <- AmosSEM::amossem(
+    res_pause <- easySEM::easysem(
         data = demo_df,
         factors = base_f3,
         structuralModels = list(list(), list(list("Support")), list(list("Support"), list("Engagement"))),
@@ -848,7 +848,7 @@ if (has_jmv && has_pkg) {
         list(label = "Performance", vars = c("p1", "p2", "p3", "p4")),
         list(label = "Autonomy",    vars = c("w1", "w2", "w3"))
     )
-    res_full <- AmosSEM::amossem(
+    res_full <- easySEM::easysem(
         data = demo_df,
         factors = full_f4,
         structuralModels = list(list(), list(list("Support")), list(list("Support"), list("Engagement")), list()),
@@ -902,7 +902,7 @@ if (has_jmv && has_pkg) {
     cat("  [10c] OK\n")
 
     # 10d. Multi-group + Invariance
-    res_mg <- AmosSEM::amossem(
+    res_mg <- easySEM::easysem(
         data = demo_df,
         factors = base_f3,
         structuralModels = list(list(), list(list("Support")), list(list("Support"), list("Engagement"))),
@@ -917,7 +917,7 @@ if (has_jmv && has_pkg) {
     cat("  [10d] OK\n")
 
     # 10e. Pure CFA + Controls graceful skip
-    res_cfa <- AmosSEM::amossem(
+    res_cfa <- easySEM::easysem(
         data = demo_df,
         factors = base_f3,
         controlVars = c("Age", "Edu")
@@ -926,7 +926,7 @@ if (has_jmv && has_pkg) {
     cat("  [10e] OK\n")
 
     # 10f. Pure Observed Path Model (0 latent factors) + Controls + Moderation + Mediation
-    res_obs <- AmosSEM::amossem(
+    res_obs <- easySEM::easysem(
         data = demo_df,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("s1", "e1", "p1", "w1"),
@@ -957,7 +957,7 @@ if (has_jmv && has_pkg) {
     cat("\n[Test 11] v1.4.0 One-Step Mediation, Parallel M1~~M2, Direct-Omitted, Bootstrap, CJK & Saturated APA...\n")
 
     # 11a. Pure Observed One-Step Simple Mediation (ZERO structuralModels needed!) + Saturated APA + Collinear Triangle Diagram
-    res_11a <- AmosSEM::amossem(
+    res_11a <- easySEM::easysem(
         data = demo_df,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("s1", "e1", "p1"),
@@ -980,7 +980,7 @@ if (has_jmv && has_pkg) {
     cat("  [11a] OK\n")
 
     # 11b. Parallel Mediation (2 mediators in one row -> auto M1 ~~ M2 disturbance covariance + Total Indirect)
-    res_11b <- AmosSEM::amossem(
+    res_11b <- easySEM::easysem(
         data = demo_df,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("s1", "e1", "w1", "p1"),
@@ -995,7 +995,7 @@ if (has_jmv && has_pkg) {
     cat("  [11b] OK\n")
 
     # 11c. Omitted Direct Path (medDirect = FALSE) -> must NOT falsely claim "Full (Indirect-Only)"
-    res_11c <- AmosSEM::amossem(
+    res_11c <- easySEM::easysem(
         data = demo_df,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("s1", "e1", "p1"),
@@ -1010,7 +1010,7 @@ if (has_jmv && has_pkg) {
     cat("  [11c] OK\n")
 
     # 11d. One-Step Mediation + One-Step Moderation + One-Click Controls (zero Structural Paths touched!) + Hayes IMM
-    res_11d <- AmosSEM::amossem(
+    res_11d <- easySEM::easysem(
         data = demo_df,
         factors = full_f4,
         mediations = list(list(predictor = list("Support"), mediator = list("Engagement"), outcome = list("Performance"))),
@@ -1030,7 +1030,7 @@ if (has_jmv && has_pkg) {
     cat("  [11d] OK\n")
 
     # 11e. Pure CFA with autoIndirect = TRUE (new default) must HIDE indirectTable cleanly
-    res_11e <- AmosSEM::amossem(
+    res_11e <- easySEM::easysem(
         data = demo_df,
         factors = base_f3,
         autoIndirect = TRUE
@@ -1039,7 +1039,7 @@ if (has_jmv && has_pkg) {
     cat("  [11e] OK\n")
 
     # 11f. Pure Observed Path Multi-Group Invariance (0 latents -> 4-level observed path invariance)
-    res_11f <- AmosSEM::amossem(
+    res_11f <- easySEM::easysem(
         data = demo_df,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("s1", "e1", "p1"),
@@ -1062,7 +1062,7 @@ if (has_jmv && has_pkg) {
     demo_cjk[["動機"]] <- demo_df$e1
     demo_cjk[["領導"]] <- demo_df$w2
     demo_cjk[["績效"]] <- demo_df$p1
-    res_11g <- AmosSEM::amossem(
+    res_11g <- easySEM::easysem(
         data = demo_cjk,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("壓力", "支持", "動機", "領導", "績效"),
@@ -1100,8 +1100,8 @@ if (has_jmv && has_pkg) {
     cat(sprintf("  [12a] OK (detected=%d, max_cpu=%d, auto=%s/%d)\n", p_auto$detected, p_auto$max_cpu, p_auto$parallel, p_auto$ncpus))
 
     # 12b. Parallel bootstrap + exact reproducibility via iseed
-    AmosSEM:::amos_fit_cache_clear()
-    res_12b1 <- AmosSEM::amossem(
+    easySEM:::amos_fit_cache_clear()
+    res_12b1 <- easySEM::easysem(
         data = demo_df,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("s1", "e1", "p1"),
@@ -1115,8 +1115,8 @@ if (has_jmv && has_pkg) {
     stopifnot(res_12b1$indirectTable$rowCount >= 3L)
     stopifnot(grepl("Bootstrap", res_12b1$modelInfo$content))
 
-    AmosSEM:::amos_fit_cache_clear()
-    res_12b2 <- AmosSEM::amossem(
+    easySEM:::amos_fit_cache_clear()
+    res_12b2 <- easySEM::easysem(
         data = demo_df,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("s1", "e1", "p1"),
@@ -1132,7 +1132,7 @@ if (has_jmv && has_pkg) {
     cat(sprintf("  [12b] OK (max CI diff = %.2e)\n", ci_diff_12b))
 
     # 12c. Smart fit cache HIT (change diagramTheme, bootCiType, ciLevel, showNormality only)
-    res_12c <- AmosSEM::amossem(
+    res_12c <- easySEM::easysem(
         data = demo_df,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("s1", "e1", "p1"),
@@ -1153,7 +1153,7 @@ if (has_jmv && has_pkg) {
     cat("  [12c] OK\n")
 
     # 12d. Smart fit cache INVALIDATION (change bootSamples 100 -> 110)
-    res_12d <- AmosSEM::amossem(
+    res_12d <- easySEM::easysem(
         data = demo_df,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("s1", "e1", "p1"),
@@ -1168,7 +1168,7 @@ if (has_jmv && has_pkg) {
     cat("  [12d] OK\n")
 
     # 12e. Random seed (bootSeed = 0L) must bypass fit cache
-    res_12e1 <- AmosSEM::amossem(
+    res_12e1 <- easySEM::easysem(
         data = demo_df,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("s1", "e1", "p1"),
@@ -1178,7 +1178,7 @@ if (has_jmv && has_pkg) {
         bootSeed = 0L,
         bootParallel = FALSE
     )
-    res_12e2 <- AmosSEM::amossem(
+    res_12e2 <- easySEM::easysem(
         data = demo_df,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("s1", "e1", "p1"),
@@ -1196,7 +1196,7 @@ if (has_jmv && has_pkg) {
     cat("\n[Test 13] v1.4.3 Auto-Detected Multiple Mediation (Structural Paths) + Parallel M1~~M2 + Reachability Guard...\n")
 
     # 13a. Pure structuralModels parallel multiple mediation (zero mediations rows!) with autoParallelCov = TRUE
-    res_13a <- AmosSEM::amossem(
+    res_13a <- easySEM::easysem(
         data = demo_df,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("s1", "e1", "w1", "p1"),
@@ -1221,7 +1221,7 @@ if (has_jmv && has_pkg) {
     cat("  [13a] OK\n")
 
     # 13b. Same model with autoParallelCov = FALSE -> must NOT inject e1 ~~ w1
-    res_13b <- AmosSEM::amossem(
+    res_13b <- easySEM::easysem(
         data = demo_df,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("s1", "e1", "w1", "p1"),
@@ -1240,7 +1240,7 @@ if (has_jmv && has_pkg) {
 
     # 13c. Hybrid serial + parallel multiple mediation:
     # s1 -> e1 -> w1 -> p1 (serial!), s1 -> e1 -> p1, s1 -> w1 -> p1, s1 -> w2 -> p1 (parallel!)
-    res_13c <- AmosSEM::amossem(
+    res_13c <- easySEM::easysem(
         data = demo_df,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("s1", "e1", "w1", "w2", "p1"),
@@ -1288,7 +1288,7 @@ if (has_jmv && has_pkg) {
     drop_idx <- which(df_14c$W > 3.2)
     df_14c$Y[drop_idx[seq_len(min(length(drop_idx), 60L))]] <- NA_real_
     stopifnot(abs(mean(df_14c$W) - mean(df_14c$W[!is.na(df_14c$Y)])) > 0.2)
-    res_14c <- AmosSEM::amossem(
+    res_14c <- easySEM::easysem(
         data = df_14c,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("X", "W", "Y"),
@@ -1309,7 +1309,7 @@ if (has_jmv && has_pkg) {
         W = c(stats::rnorm(n_g, -1.0, 0.7), stats::rnorm(n_g, +1.0, 0.7))
     )
     df_14d$Y <- 0.3 * df_14d$X + 0.2 * df_14d$W + 0.3 * df_14d$X * df_14d$W + stats::rnorm(2L * n_g, 0, 0.7)
-    res_14d <- AmosSEM::amossem(
+    res_14d <- easySEM::easysem(
         data = df_14d,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("X", "W", "Y"),
@@ -1335,7 +1335,7 @@ if (has_jmv && has_pkg) {
     )
     df_58$M <- 0.45 * df_58$X + 0.20 * df_58$W + 0.30 * df_58$X * df_58$W + stats::rnorm(n_58, 0, 0.7)
     df_58$Y <- 0.50 * df_58$M + 0.20 * df_58$X + 0.15 * df_58$W + 0.25 * df_58$M * df_58$W + stats::rnorm(n_58, 0, 0.7)
-    res_14e <- AmosSEM::amossem(
+    res_14e <- easySEM::easysem(
         data = df_58,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("X", "M", "W", "Y"),
@@ -1371,7 +1371,7 @@ if (has_jmv && has_pkg) {
     stopifnot(grepl("Bootstrap", sl_notes_14e) && !grepl("Delta-method SEs", sl_notes_14e))
     stopifnot(grepl("Bootstrap", mm_notes_14e) && !grepl("Delta-method SEs", mm_notes_14e))
     # Verify BC (bca.simple) runs via fit cache without error and produces valid finite CIs
-    res_14f_bc <- AmosSEM::amossem(
+    res_14f_bc <- easySEM::easysem(
         data = df_58,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("X", "M", "W", "Y"),
@@ -1391,7 +1391,7 @@ if (has_jmv && has_pkg) {
     cat("  [14f] OK\n")
 
     # 14g. Fix #7 & #9: BC option title in .a.yaml & lavaan version / Std. CI label in modelInfo
-    a_yaml_txt <- paste(readLines("jamovi/amossem.a.yaml", warn = FALSE), collapse = "\n")
+    a_yaml_txt <- paste(readLines("jamovi/easysem.a.yaml", warn = FALSE), collapse = "\n")
     stopifnot(grepl("Bias-Corrected \\(BC\\)", a_yaml_txt))
     stopifnot(!grepl("Bias-Corrected \\(BCa\\)", a_yaml_txt))
     stopifnot(grepl("lavaan", res_14e$modelInfo$content) && grepl("Std\\. CI:", res_14e$modelInfo$content))
@@ -1400,7 +1400,7 @@ if (has_jmv && has_pkg) {
     # 14h. Fix #8 & #10: Product-of-SDs interaction beta note & uncentered W=0 note
     reg_notes_14e <- get_tbl_notes(res_14e$regressionsTable)
     stopifnot(grepl("β_std", reg_notes_14e) && grepl("SD\\(X\\)", reg_notes_14e))
-    res_14h_unc <- AmosSEM::amossem(
+    res_14h_unc <- easySEM::easysem(
         data = df_58,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("X", "M", "W", "Y"),
@@ -1430,7 +1430,7 @@ if (has_jmv && has_pkg) {
         check.names = FALSE,
         stringsAsFactors = FALSE
     )
-    res_14i <- AmosSEM::amossem(
+    res_14i <- easySEM::easysem(
         data = df_14i,
         factors = list(list(label = "F1", vars = NULL)),
         obsVars = c("BO total", "TI-6", "PE (score)", "Outcome-1"),
@@ -1456,7 +1456,7 @@ if (has_jmv && has_pkg) {
     grDevices::dev.off()
     stopifnot(file.exists(png_14i) && file.info(png_14i)$size > 1000)
     # Also test latent factors with spaces/hyphens for loadingsTable & reliabilityTable
-    res_14i_lat <- AmosSEM::amossem(
+    res_14i_lat <- easySEM::easysem(
         data = df_14i,
         factors = list(
             list(label = "Latent X-1", vars = c("x-1", "x-2", "x-3")),
@@ -1471,7 +1471,7 @@ if (has_jmv && has_pkg) {
     stopifnot(any(res_14i_lat$reliabilityTable$asDF$latent == "Latent X-1"))
     cat("  [14i] OK\n")
 
-    cat("[PASS] Test 14 passed.\n\n=== ALL 15 AmosSEM v1.5.1 TESTS PASSED SUCCESSFULLY! ===\n")
+    cat("[PASS] Test 14 passed.\n\n=== ALL 15 easySEM v1.6.0 TESTS PASSED SUCCESSFULLY! ===\n")
 } else {
-    cat("[SKIP] Tests 10-14 (jmvcore integration) skipped (jmvcore or installed AmosSEM package not available locally).\n")
+    cat("[SKIP] Tests 10-14 (jmvcore integration) skipped (jmvcore or installed easySEM package not available locally).\n")
 }

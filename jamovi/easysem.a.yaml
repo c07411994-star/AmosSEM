@@ -1,8 +1,8 @@
 ---
-name: amossem
+name: easysem
 title: AMOS-Style SEM
-menuGroup: AmosSEM
-version: '1.5.1'
+menuGroup: easySEM
+version: '1.6.0'
 jas: '1.2'
 
 options:

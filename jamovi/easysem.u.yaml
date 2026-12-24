@@ -1,10 +1,10 @@
 title: AMOS-Style SEM
-name: amossem
+name: easysem
 jus: '3.0'
 stage: 0
 compilerMode: tame
 events:
-  update: './amossem.events::update'
+  update: './easysem.events::update'
 children:
   - type: VariableSupplier
     persistentItems: true
@@ -25,9 +25,9 @@ children:
             height: large
             addButton: "+ Add Latent Factor"
             events:
-              change: './amossem.events::onFactorChanged'
-              listItemAdded: './amossem.events::onFactorAdded'
-              listItemRemoved: './amossem.events::onFactorChanged'
+              change: './easysem.events::onFactorChanged'
+              listItemAdded: './easysem.events::onFactorAdded'
+              listItemRemoved: './easysem.events::onFactorChanged'
             templateName: linreg-block-template
             template:
               type: LayoutBox
@@ -42,7 +42,7 @@ children:
                   stretchFactor: 1
                   margin: normal
                   events:
-                    change: './amossem.events::onFactorNameChange'
+                    change: './easysem.events::onFactorNameChange'
                 - type: VariablesListBox
                   name: blockList
                   valueKey:
@@ -52,8 +52,8 @@ children:
                   height: auto
                   ghostText: drag scale items here
                   events:
-                    listItemAdded: './amossem.events::onFactorChanged'
-                    listItemRemoved: './amossem.events::onFactorChanged'
+                    listItemAdded: './easysem.events::onFactorChanged'
+                    listItemRemoved: './easysem.events::onFactorChanged'
       - type: TargetLayoutBox
         label: "Observed Variables"
         children:
@@ -62,7 +62,7 @@ children:
             height: normal
             isTarget: true
             events:
-              change: './amossem.events::onObsVarsChanged'
+              change: './easysem.events::onObsVarsChanged'
       - type: TargetLayoutBox
         label: "Control Variables"
         children:
@@ -79,7 +79,7 @@ children:
             isTarget: true
             itemDropBehaviour: overwrite
             events:
-              change: './amossem.events::onGroupVarChanged'
+              change: './easysem.events::onGroupVarChanged'
 
   - type: LayoutBox
     margin: large
@@ -104,8 +104,8 @@ children:
             persistentItems: true
             stretchFactor: 1
             events:
-              update: './amossem.events::onUpdate_pathSupplier'
-              change: './amossem.events::onChange_pathSupplier'
+              update: './easysem.events::onUpdate_pathSupplier'
+              change: './easysem.events::onChange_pathSupplier'
             children:
               - type: TargetLayoutBox
                 label: "Outcome ← Predictors"
@@ -132,7 +132,7 @@ children:
                           height: auto
                           ghostText: drag predictors here
                           events:
-                            change: './amossem.events::onChange_structuralModels'
+                            change: './easysem.events::onChange_structuralModels'
                           template:
                             type: TermLabel
           - type: Label
@@ -171,7 +171,7 @@ children:
             persistentItems: true
             stretchFactor: 1
             events:
-              update: './amossem.events::onUpdate_modSupplier'
+              update: './easysem.events::onUpdate_modSupplier'
             children:
               - type: TargetLayoutBox
                 label: "Moderation (X → Y by W)"
@@ -183,8 +183,8 @@ children:
                     ghostText: "Click '+' to add"
                     selectable: true
                     events:
-                      listItemAdded: './amossem.events::onModAdded'
-                      change: './amossem.events::onModChanged'
+                      listItemAdded: './easysem.events::onModAdded'
+                      change: './easysem.events::onModChanged'
                     templateName: linreg-block-template
                     template:
                       type: LayoutBox
@@ -263,7 +263,7 @@ children:
             persistentItems: true
             stretchFactor: 1
             events:
-              update: './amossem.events::onUpdate_medSupplier'
+              update: './easysem.events::onUpdate_medSupplier'
             children:
               - type: TargetLayoutBox
                 label: "Mediation (X → M → Y)"
@@ -275,8 +275,8 @@ children:
                     ghostText: "Click '+' to add"
                     selectable: true
                     events:
-                      listItemAdded: './amossem.events::onMedAdded'
-                      change: './amossem.events::onMedChanged'
+                      listItemAdded: './easysem.events::onMedAdded'
+                      change: './easysem.events::onMedChanged'
                     templateName: linreg-block-template
                     template:
                       type: LayoutBox
@@ -338,8 +338,8 @@ children:
         persistentItems: true
         stretchFactor: 1
         events:
-          change: './amossem.events::onChange_covSupplier'
-          update: './amossem.events::onUpdate_covSupplier'
+          change: './easysem.events::onChange_covSupplier'
+          update: './easysem.events::onUpdate_covSupplier'
         children:
           - type: TargetLayoutBox
             label: "Select 2 items →"

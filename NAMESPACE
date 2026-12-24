@@ -1,4 +1,4 @@
-export(amossem)
+export(easysem)
 importFrom(R6,R6Class)
 importFrom(lavaan,sem)
 importFrom(lavaan,parameterEstimates)

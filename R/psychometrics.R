@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM: Pure-R Psychometrics, Diagnostics, Mediation & APA 7th Summary
+# easySEM: Pure-R Psychometrics, Diagnostics, Mediation & APA 7th Summary
 # Zero extra dependencies beyond `lavaan` and base `stats`.
 # Covers:
 #   - Reliability & Convergent Validity: Cronbach's alpha, CR (Raykov's omega),

@@ -1,7 +1,7 @@
-Package: AmosSEM
+Package: easySEM
 Type: Package
 Title: AMOS-Style Structural Equation Modeling for jamovi
-Version: 1.5.1
+Version: 1.6.0
 Date: 2026-12-24
 Author: Jing-Fu Lin
 Maintainer: Jing-Fu Lin <c07411994@gmail.com>

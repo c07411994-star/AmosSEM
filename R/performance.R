@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM: Parallel Bootstrap Resolution & Bounded In-Memory Fit Cache
+# easySEM: Parallel Bootstrap Resolution & Bounded In-Memory Fit Cache
 # Uses only base R + parallel (zero external dependencies).
 # ==============================================================================
 
@@ -87,7 +87,7 @@ amos_resolve_parallel <- function(use_parallel = TRUE, req_cores = 0L) {
 .amos_fit_cache <- new.env(parent = emptyenv())
 .amos_fit_cache$entries <- list()
 
-#' Clear the in-memory AmosSEM model fit cache
+#' Clear the in-memory easySEM model fit cache
 #' @return invisible(NULL)
 amos_fit_cache_clear <- function() {
     .amos_fit_cache$entries <- list()

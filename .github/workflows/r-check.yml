@@ -1,4 +1,4 @@
-name: AmosSEM R & Static Checks
+name: easySEM R & Static Checks
 
 on:
   push:
@@ -27,7 +27,7 @@ jobs:
       - name: Validate jamovi YAML syntax
         run: |
           ruby -ryaml -e '
-            %w[jamovi/0000.yaml jamovi/amossem.a.yaml jamovi/amossem.u.yaml jamovi/amossem.r.yaml].each do |f|
+            %w[jamovi/0000.yaml jamovi/easysem.a.yaml jamovi/easysem.u.yaml jamovi/easysem.r.yaml].each do |f|
               YAML.safe_load(File.read(f), aliases: true)
               puts "[OK] Valid YAML: #{f}"
             end
@@ -35,7 +35,7 @@ jobs:
 
       - name: Run jamovi JS event unit tests
         run: |
-          node --check jamovi/js/amossem.events.js
+          node --check jamovi/js/easysem.events.js
           node tests/test_events.js
 
       - name: Run static YAML / R / JS consistency check
@@ -47,12 +47,12 @@ jobs:
               with open(rel, "r", encoding="utf-8") as f:
                   return f.read()
 
-          a_txt = read("jamovi/amossem.a.yaml")
+          a_txt = read("jamovi/easysem.a.yaml")
           a_opts = set(re.findall(r"^  - name:\s*([A-Za-z0-9_]+)\s*$", a_txt, re.M))
-          u_txt = read("jamovi/amossem.u.yaml")
-          r_txt = read("jamovi/amossem.r.yaml")
-          h_txt = read("R/amossem.h.R")
-          b_txt = read("R/amossem.b.R")
+          u_txt = read("jamovi/easysem.u.yaml")
+          r_txt = read("jamovi/easysem.r.yaml")
+          h_txt = read("R/easysem.h.R")
+          b_txt = read("R/easysem.b.R")
           inv_txt = read("R/invariance.R")
           psy_txt = read("R/psychometrics.R")
           mod_txt = read("R/moderation.R")
@@ -61,11 +61,11 @@ jobs:
 
           for opt in sorted(a_opts - {"data"}):
               if opt not in u_txt:
-                  errors.append(f"Option '{opt}' missing in amossem.u.yaml")
+                  errors.append(f"Option '{opt}' missing in easysem.u.yaml")
               if f'"{opt}"' not in h_txt:
-                  errors.append(f"Option '{opt}' missing in R/amossem.h.R")
+                  errors.append(f"Option '{opt}' missing in R/easysem.h.R")
               if opt not in b_txt:
-                  errors.append(f"Option '{opt}' missing in R/amossem.b.R")
+                  errors.append(f"Option '{opt}' missing in R/easysem.b.R")
 
           for m in re.findall(r"enable:\s*\(([A-Za-z0-9_]+)", u_txt):
               if m not in a_opts:
@@ -77,11 +77,11 @@ jobs:
           r_cols = re.findall(r"^      - name:\s*([A-Za-z0-9_]+)\s*$", r_txt, re.M)
           for col in r_cols:
               if f'name = "{col}"' not in h_txt:
-                  errors.append(f"Column '{col}' missing in R/amossem.h.R")
+                  errors.append(f"Column '{col}' missing in R/easysem.h.R")
               if col not in b_txt and col not in inv_txt and col not in psy_txt and col not in mod_txt and col not in ctrl_txt and col not in med_txt:
                   errors.append(f"Column '{col}' not populated in R code")
 
-          for yf in ["jamovi/0000.yaml", "jamovi/amossem.a.yaml", "jamovi/amossem.u.yaml", "jamovi/amossem.r.yaml"]:
+          for yf in ["jamovi/0000.yaml", "jamovi/easysem.a.yaml", "jamovi/easysem.u.yaml", "jamovi/easysem.r.yaml"]:
               if "\t" in read(yf):
                   errors.append(f"Tab indentation in {yf}")
 
@@ -170,11 +170,11 @@ jobs:
           parse("build_module.R")
           rc <- system2("R", c("CMD", "INSTALL", "--no-multiarch", "."))
           stopifnot(rc == 0L)
-          cat("[OK] Installed AmosSEM package with real jmvcore.\n")
+          cat("[OK] Installed easySEM package with real jmvcore.\n")
           calls <- character(0)
           tryCatch(
             withCallingHandlers(
-              source("tests/test_amossem.R"),
+              source("tests/test_easysem.R"),
               error = function(e) {
                 sc <- sys.calls()
                 calls <<- vapply(sc, function(cl) gsub("[\r\n]+", " ", paste(deparse(cl), collapse = " ")), character(1))
