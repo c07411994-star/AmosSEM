@@ -2,7 +2,7 @@ name: Build jamovi Module (.jmo)
 
 on:
   push:
-    branches: [ main, master, v1.1-amossem ]
+    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:

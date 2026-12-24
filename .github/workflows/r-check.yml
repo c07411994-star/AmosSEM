@@ -2,9 +2,9 @@ name: easySEM R & Static Checks
 
 on:
   push:
-    branches: [ main, master, v1.1-amossem ]
+    branches: [ main, master ]
   pull_request:
-    branches: [ main, master, v1.1-amossem ]
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:

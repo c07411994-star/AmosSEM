@@ -6,10 +6,10 @@
 
 ## v1.6.0 改名為 easySEM
 
-- 套件原名 **AmosSEM**，自本版起改名為 **easySEM**；統計功能與 v1.5.1 相同。
-- jamovi 會將它視為新模組：請先移除 AmosSEM，再安裝 easySEM。
-- 以 AmosSEM 建立的 `.omv` 檔仍保留原有結果，但可能需要在 easySEM 重新設定分析才能重跑；若需重現舊分析，請保留舊版安裝檔。
-- R 指令由 `AmosSEM::amossem()` 改為 `easySEM::easysem()`。
+- 本套件自本版起命名為 **easySEM**；統計功能與 v1.5.1 相同。
+- jamovi 會將它視為新模組：若裝過 v1.5.1 或更早版本，請先移除舊模組，再安裝 easySEM。
+- 以舊模組建立的 `.omv` 檔仍保留原有結果，但可能需要在 easySEM 重新設定分析才能重跑；若需重現舊分析，請保留舊版安裝檔。
+- R 指令為 `easySEM::easysem()`。
 
 > AMOS、SPSS 為 IBM 的產品名稱。easySEM 是獨立開發的開源模組，與 IBM 無關，也未經其授權或背書。
 
@@ -120,7 +120,7 @@
 ## 安裝方式
 
 ### 方式 A（推薦給一般使用者）：直接下載打包好的 `.jmo` 側載（免裝 R！）
-1. 前往 [**GitHub Releases 最新版本下載頁**](https://github.com/c07411994-star/AmosSEM/releases/latest)。
+1. 前往 [**GitHub Releases 最新版本下載頁**](https://github.com/c07411994-star/easySEM/releases/latest)。
 2. 打開 jamovi → 右上角 `⋮` → `About` 查看版號，並下載對應的 `.jmo` 檔（**不用解壓縮**）：
    - **macOS Apple Silicon (M1–M4)**：`easySEM-macos-arm64-jamovi2.7.jmo`（jamovi 2.7.x）或 `easySEM-macos-arm64-jamovi28.jmo`（jamovi 28.x）
    - **Windows 64-bit**：`easySEM-win-x64-jamovi2.7.jmo`（jamovi 2.7.x）或 `easySEM-win-x64-jamovi28.jmo`（jamovi 28.x）
@@ -130,7 +130,7 @@
 ```r
 options(timeout = 600)
 zip_file <- tempfile(fileext = ".zip")
-download.file("https://github.com/c07411994-star/AmosSEM/archive/refs/heads/v1.1-amossem.zip", zip_file)
+download.file("https://github.com/c07411994-star/easySEM/archive/refs/heads/main.zip", zip_file)
 out_dir <- file.path(tempdir(), "easySEM_latest")
 unlink(out_dir, recursive = TRUE)
 unzip(zip_file, exdir = out_dir)
