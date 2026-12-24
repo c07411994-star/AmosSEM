@@ -119,14 +119,14 @@
 
 ## 安裝方式
 
-### 方式 A（推薦給一般使用者）：直接下載打包好的 `.jmo` 側載（免裝 R！）
+### 方式 A（Windows）：直接下載打包好的 `.jmo` 側載（免裝 R！）
 1. 前往 [**GitHub Releases 最新版本下載頁**](https://github.com/c07411994-star/easySEM/releases/latest)。
 2. 打開 jamovi → 右上角 `⋮` → `About` 查看版號，並下載對應的 `.jmo` 檔（**不用解壓縮**）：
-   - **macOS Apple Silicon (M1–M4)**：`easySEM-macos-arm64-jamovi2.7.jmo`（jamovi 2.7.x）或 `easySEM-macos-arm64-jamovi28.jmo`（jamovi 28.x）
    - **Windows 64-bit**：`easySEM-win-x64-jamovi2.7.jmo`（jamovi 2.7.x）或 `easySEM-win-x64-jamovi28.jmo`（jamovi 28.x）
+   - **macOS**：目前尚未提供打包好的安裝檔，請改用下方的方式 B。
 3. 打開 **jamovi** → 右上角 **`+`（Modules）** → **Manage installed** → **Sideload** → 選擇 `.jmo` 檔即可。
 
-### 方式 B：從 R / RStudio 一行自動下載安裝（適合 macOS / Windows 開發或搶先體驗）
+### 方式 B：從 R / RStudio 一行自動下載安裝（macOS 使用者請用此方式；需先安裝 R 與 jamovi）
 ```r
 options(timeout = 600)
 zip_file <- tempfile(fileext = ".zip")
@@ -165,9 +165,9 @@ source("build_module.R")
 
 1. 開啟 `data/amos_demo.csv`。
 2. 在 **Latent Variables** 建立 `Support`、`Engagement`、`Performance`、`Autonomy`，拖入對應題項（`s1–s4`、`e1–e4`、`p1–p4`、`w1–w3`）；若做純觀察變項路徑分析，則直接將欄位拖進 **Observed Variables**。
-3. 展開 **2. One-Step Mediation (`X → M → Y`)**，按 **`+ Add Mediation`**，在 3 欄表格拖入 `Support` ｜ `Engagement` ｜ `Performance`（可勾選 **`Use Bootstrap CI for Mediation`**）。
-4. 把 `Age` 與 `Edu` 拖進 **`Control Variables (Covariates)`** — 系統立刻自動控制 `Engagement` 與 `Performance`（含 `Edu` 自動虛擬編碼及與 `Support` 的共變關係）。
-5. 展開 **3. One-Step Moderation (`X → Y by W`)**，按 **`+ Add Moderation`**，在 3 欄表格拖入 `Support` ｜ `Engagement` ｜ `Autonomy`。
+3. 展開 **3. Quick Mediation Shortcut (Optional)**，按 **`+ Add Mediation`**，在 3 欄表格拖入 `Support` ｜ `Engagement` ｜ `Performance`（可勾選 **`Use Bootstrap CI for Mediation`**）。
+4. 把 `Age` 與 `Edu` 拖進 **`Control Variables`** — 系統立刻自動控制 `Engagement` 與 `Performance`（含 `Edu` 自動虛擬編碼及與 `Support` 的共變關係）。
+5. 展開 **2. One-Step Moderation (`X → Y by W`)**，按 **`+ Add Moderation`**，在 3 欄表格拖入 `Support` ｜ `Engagement` ｜ `Autonomy`。
 6. 右側立即輸出：中介效果表（Specific / Total Indirect、`% Mediated`、Zhao et al. 2010 分類）、標示 **`Path Type`**（`Focal` / `Moderation` / `Control`）的迴歸表、經典三角形排版的 AMOS 路徑圖、Simple Slopes 表與交互作用圖、Hayes IMM 調節中介、信效度與 APA 7th 草稿。
 
 ---

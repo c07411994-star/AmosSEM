@@ -285,20 +285,32 @@ jobs:
 
           請依據你的電腦系統與 jamovi 版本（打開 jamovi → 右上角 `⋮` → `About` 查看版號）選擇對應檔案：
 
-          | 電腦 / jamovi 版本 | 下載檔案 |
-          | :--- | :--- |
-          | **macOS Apple Silicon (M1/M2/M3/M4)** + jamovi **2.7.x** | `easySEM-macos-arm64-jamovi2.7.jmo` |
-          | **macOS Apple Silicon (M1/M2/M3/M4)** + jamovi **28.x** | `easySEM-macos-arm64-jamovi28.jmo` |
-          | **Windows (64-bit)** + jamovi **2.7.x** | `easySEM-win-x64-jamovi2.7.jmo` |
-          | **Windows (64-bit)** + jamovi **28.x** | `easySEM-win-x64-jamovi28.jmo` |
+          @@TABLE@@
 
           #### 3 步驟安裝
           1. 下載上方對應的 `.jmo` 檔案（**不用解壓縮**）。
           2. 打開 **jamovi** → 右上角 **`+`（Modules）** → **Manage installed** → **Sideload**。
           3. 選擇下載好的 `.jmo` 檔，重新啟動 jamovi 即可在上方選單看到 **easySEM**！
           EOF
+          # List only the installers that were actually built
+          {
+            echo "| 電腦 / jamovi 版本 | 下載檔案 |"
+            echo "| :--- | :--- |"
+            for f in release-assets/*.jmo; do
+              n="$(basename "$f")"
+              case "$n" in *macos-arm64*) os="macOS Apple Silicon" ;; *win-x64*) os="Windows (64-bit)" ;; *) os="其他" ;; esac
+              case "$n" in *jamovi2.7*) jv="2.7.x" ;; *jamovi28*) jv="28.x" ;; *) jv="-" ;; esac
+              echo "| **$os** + jamovi **$jv** | \`$n\` |"
+            done
+            if ! ls release-assets/*macos* >/dev/null 2>&1; then
+              echo
+              echo "macOS 安裝檔目前尚未提供，請依 README 的「方式 B」從 R 安裝。"
+            fi
+          } > table.md
+          sed -i -e '/@@TABLE@@/{r table.md' -e 'd}' release_notes.md
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/*.jmo --clobber
+            gh release edit "$TAG" --notes-file release_notes.md
           else
             gh release create "$TAG" release-assets/*.jmo \
               --target "$GITHUB_SHA" \
