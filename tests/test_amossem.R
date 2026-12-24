@@ -1,11 +1,11 @@
 # ==============================================================================
-# AmosSEM v1.4.3: Comprehensive Verification Test Suite (run with R + lavaan)
+# AmosSEM v1.5.0: Comprehensive Verification Test Suite (run with R + lavaan)
 # Tests:
 #   1. Model syntax builder + automatic mediation + 2nd-order CFA syntax
 #   2. Full SEM + Mediation + Standardized CIs + Zhao et al. (2010) classification
 #      + AMOS Path Diagram rendering (LR, TB, dashed non-sig, 2nd-order CFA)
 #   3. Multi-Group Invariance: 4-level CFA (HolzingerSwineford1939) &
-#      5-level SEM structural invariance (data/amos_demo.csv)
+#      5-level SEM structural invariance (data/amos_demo.csv) — strict convergence & df checks
 #   4. Reliability (alpha, CR, AVE) & Discriminant Validity (Fornell-Larcker, HTMT)
 #   5. Diagnostics: Univariate & Mardia normality, Mahalanobis d^2 outliers,
 #      local residual misfit, and APA 7th draft summary
@@ -18,6 +18,9 @@
 #      Bootstrap, +Moderation+Controls, Observed Invariance, CJK Collisions, Saturated APA)
 #  12. v1.4.2 Parallel Bootstrap Acceleration, iseed Reproducibility & Smart Fit Cache
 #  13. v1.4.3 Auto-Detected Multiple Mediation via Structural Paths + Parallel M1~~M2 + Reachability Guard
+#  14. v1.5.0 All 13 Review Fixes (Lat×Obs Cov, Ordinal Threshold Invariance, Missing Centering,
+#      Multi-Group Mean, Dual-Stage Model 58, Boot Slopes/IMM, Std. CI Version, Std Int Beta,
+#      BC Label, W=0 Note, Special-Char Aliasing, Hardened Tests, Safe do.call)
 # ==============================================================================
 
 source("R/model_builder.R")
@@ -159,7 +162,12 @@ inv_cfa <- amos_run_invariance(
     std_lv = FALSE,
     has_regressions = FALSE
 )
+print(inv_cfa[, c("model", "chisq", "df", "cfi", "rmsea", "d_df", "verdict")])
 stopifnot(nrow(inv_cfa) == 4L)
+stopifnot(all(inv_cfa$verdict != "Did not converge"))
+stopifnot(all(is.finite(inv_cfa$chisq) & is.finite(inv_cfa$df) & is.finite(inv_cfa$cfi) & is.finite(inv_cfa$rmsea)))
+stopifnot(identical(as.integer(inv_cfa$df[1L]), 48L))
+stopifnot(all(diff(inv_cfa$df) > 0L))
 
 demo_df <- utils::read.csv("data/amos_demo.csv", stringsAsFactors = FALSE)
 demo_df$Group <- as.factor(demo_df$Group)
@@ -201,8 +209,11 @@ inv_sem <- amos_run_invariance(
     std_lv = FALSE,
     has_regressions = TRUE
 )
-print(inv_sem[, c("model", "chisq", "df", "cfi", "rmsea", "d_cfi", "verdict")])
+print(inv_sem[, c("model", "chisq", "df", "cfi", "rmsea", "d_df", "d_cfi", "verdict")])
 stopifnot(nrow(inv_sem) == 5L)
+stopifnot(all(inv_sem$verdict != "Did not converge"))
+stopifnot(all(is.finite(inv_sem$chisq) & is.finite(inv_sem$df) & is.finite(inv_sem$cfi) & is.finite(inv_sem$rmsea)))
+stopifnot(all(diff(inv_sem$df) > 0L))
 cat("[PASS] Test 3 passed.\n")
 
 cat("\n[Test 4] Reliability (alpha, CR, AVE) & Discriminant Validity (Fornell-Larcker, HTMT)...\n")
@@ -626,6 +637,103 @@ cp_9e <- amos_prepare_controls(
 stopifnot(length(cp_9e$ctrl_cols) == 0L && length(cp_9e$notes) >= 1L)
 cat("[PASS] Test 9 passed.\n")
 
+cat("\n[Test 14a/14b/14j] Standalone v1.5.0 checks (Lat×Obs Cov, Ordinal Invariance, Safe do.call)...\n")
+
+# 14a. Fix #1: Latent X x Observed W correlated moderation must auto-add X ~~ W and Mod ~~ W covariances
+set.seed(1501)
+n_14a <- 320L
+w_14a <- stats::rnorm(n_14a, 0, 1)
+fx_14a <- 0.55 * w_14a + stats::rnorm(n_14a, 0, sqrt(1 - 0.55^2))
+y_14a <- 0.60 * fx_14a + 0.30 * w_14a + 0.35 * fx_14a * w_14a + stats::rnorm(n_14a, 0, 0.7)
+df_14a <- data.frame(
+    x1 = 0.85 * fx_14a + stats::rnorm(n_14a, 0, 0.45),
+    x2 = 0.80 * fx_14a + stats::rnorm(n_14a, 0, 0.50),
+    x3 = 0.82 * fx_14a + stats::rnorm(n_14a, 0, 0.48),
+    W_obs = w_14a,
+    Y_out = y_14a
+)
+f_14a <- list(list(label = "LatX", vars = c("x1", "x2", "x3")))
+mp_14a_dmc <- amos_prepare_moderation(
+    data = df_14a, factors = f_14a, paths = list(),
+    moderations = list(list(predictor = "LatX", outcome = "Y_out", moderator = "W_obs")),
+    mod_method = "double_mean", center = TRUE
+)
+stopifnot(length(mp_14a_dmc$covariances) >= 1L)
+cov_pairs_14a <- vapply(mp_14a_dmc$covariances, function(cv) paste(sort(c(cv$var1, cv$var2)), collapse = "|"), character(1))
+stopifnot("LatX|W_obs" %in% cov_pairs_14a)
+b_14a_cov <- amos_build_model(factors = mp_14a_dmc$factors, paths = mp_14a_dmc$paths, covariances = mp_14a_dmc$covariances)
+b_14a_nocov <- amos_build_model(factors = mp_14a_dmc$factors, paths = mp_14a_dmc$paths, covariances = list())
+fit_14a_cov <- amos_call_lavaan_sem(list(model = b_14a_cov$syntax, data = mp_14a_dmc$data))
+fit_14a_nocov <- amos_call_lavaan_sem(list(model = b_14a_nocov$syntax, data = mp_14a_dmc$data))
+stopifnot(lavaan::lavInspect(fit_14a_cov, "converged"))
+cfi_cov_14a <- as.numeric(lavaan::fitMeasures(fit_14a_cov, "cfi"))
+cfi_nocov_14a <- as.numeric(lavaan::fitMeasures(fit_14a_nocov, "cfi"))
+stopifnot(is.finite(cfi_cov_14a) && is.finite(cfi_nocov_14a) && cfi_cov_14a > cfi_nocov_14a)
+# Also verify composite mode adds LatX ~~ W_obs AND LatX ~~ Mod_LatX_x_W_obs
+mp_14a_cmp <- amos_prepare_moderation(
+    data = df_14a, factors = f_14a, paths = list(),
+    moderations = list(list(predictor = "LatX", outcome = "Y_out", moderator = "W_obs")),
+    mod_method = "composite", center = TRUE
+)
+cov_pairs_cmp <- vapply(mp_14a_cmp$covariances, function(cv) paste(sort(c(cv$var1, cv$var2)), collapse = "|"), character(1))
+stopifnot("LatX|W_obs" %in% cov_pairs_cmp)
+stopifnot(any(grepl("^LatX\\|Mod_", cov_pairs_cmp)))
+cat(sprintf("  [14a] OK (CFI with cov=%.3f > without=%.3f)\n", cfi_cov_14a, cfi_nocov_14a))
+
+# 14b. Fix #2: Ordinal multi-group invariance (WLSMV + theta + thresholds) must converge with strictly increasing df
+set.seed(1502)
+n_14b <- 300L
+grp_14b <- factor(rep(c("G1", "G2"), each = n_14b / 2L))
+f1_14b <- stats::rnorm(n_14b) + ifelse(grp_14b == "G2", 0.25, 0)
+f2_14b <- 0.45 * f1_14b + stats::rnorm(n_14b, 0, sqrt(1 - 0.45^2))
+cut_ord <- function(z) ordered(cut(z, breaks = c(-Inf, -0.7, 0.0, 0.7, Inf), labels = c("1", "2", "3", "4")))
+df_14b <- data.frame(
+    o1 = cut_ord(0.8 * f1_14b + stats::rnorm(n_14b, 0, 0.6)),
+    o2 = cut_ord(0.8 * f1_14b + stats::rnorm(n_14b, 0, 0.6)),
+    o3 = cut_ord(0.8 * f1_14b + stats::rnorm(n_14b, 0, 0.6)),
+    o4 = cut_ord(0.8 * f2_14b + stats::rnorm(n_14b, 0, 0.6)),
+    o5 = cut_ord(0.8 * f2_14b + stats::rnorm(n_14b, 0, 0.6)),
+    o6 = cut_ord(0.8 * f2_14b + stats::rnorm(n_14b, 0, 0.6)),
+    grp = grp_14b
+)
+b_14b <- amos_build_model(
+    factors = list(
+        list(label = "F1", vars = c("o1", "o2", "o3")),
+        list(label = "F2", vars = c("o4", "o5", "o6"))
+    ),
+    n_groups = 2L
+)
+inv_ord <- amos_run_invariance(
+    syntax = b_14b$syntax,
+    data = df_14b,
+    group_var = "grp",
+    estimator = "WLSMV",
+    missing = "listwise",
+    std_lv = FALSE,
+    has_regressions = FALSE,
+    ordered_arg = TRUE,
+    has_latents = TRUE
+)
+print(inv_ord[, c("model", "chisq", "df", "cfi", "rmsea", "d_df", "verdict")])
+stopifnot(nrow(inv_ord) == 4L)
+stopifnot(all(inv_ord$verdict != "Did not converge"))
+stopifnot(all(is.finite(inv_ord$chisq) & is.finite(inv_ord$df) & is.finite(inv_ord$cfi) & is.finite(inv_ord$rmsea)))
+stopifnot(all(diff(inv_ord$df) > 0L))
+stopifnot(any(grepl("Thresholds", inv_ord$model)))
+stopifnot(any(grepl("Theta", inv_ord$model)))
+cat("  [14b] OK\n")
+
+# 14j. Fix #13: Zero do.call(lavaan::sem calls remain in R/ and amos_call_lavaan_sem works cleanly
+r_files_14j <- list.files("R", pattern = "\\.R$", full.names = TRUE)
+hit_bad_docall <- unlist(lapply(r_files_14j, function(rf) {
+    lines <- readLines(rf, warn = FALSE)
+    if (any(grepl("do\\.call\\(\\s*lavaan::sem", lines))) rf else character(0)
+}))
+stopifnot(length(hit_bad_docall) == 0L)
+cat("  [14j] OK\n")
+
+cat("[PASS] Standalone Test 14a/14b/14j passed.\n")
+
 cat("\n[Test 10] Real jmvcore End-to-End Integration...\n")
 has_jmv <- requireNamespace("jmvcore", quietly = TRUE)
 has_pkg <- requireNamespace("AmosSEM", quietly = TRUE)
@@ -729,6 +837,10 @@ if (has_jmv && has_pkg) {
         runInvariance = TRUE
     )
     stopifnot(res_mg$invarianceTable$rowCount >= 4L)
+    inv_10d <- res_mg$invarianceTable$asDF
+    stopifnot(all(inv_10d$verdict != "Did not converge"))
+    stopifnot(all(is.finite(inv_10d$chisq) & is.finite(inv_10d$df)))
+    stopifnot(all(diff(inv_10d$df) > 0L))
     cat("  [10d] OK\n")
 
     # 10e. Pure CFA + Controls graceful skip
@@ -865,6 +977,9 @@ if (has_jmv && has_pkg) {
     stopifnot(res_11f$invarianceTable$rowCount == 4L)
     inv_11f <- res_11f$invarianceTable$asDF
     stopifnot(any(grepl("Equal Regressions", inv_11f$model)))
+    stopifnot(all(inv_11f$verdict != "Did not converge"))
+    stopifnot(all(is.finite(inv_11f$chisq) & is.finite(inv_11f$df)))
+    stopifnot(all(diff(inv_11f$df) > 0L))
     cat("  [11f] OK\n")
 
     # 11g. CJK equal-length moderation & mediation collision guard + Control overlap guard + 1-click medBootstrap
@@ -1079,7 +1194,211 @@ if (has_jmv && has_pkg) {
     stopifnot(grepl("w1 ~~ w2|w2 ~~ w1", syn_13c))
     cat("  [13c] OK\n")
 
-    cat("[PASS] Test 13 passed.\n\n=== ALL 13 AmosSEM v1.4.3 TESTS PASSED SUCCESSFULLY! ===\n")
+    cat("[PASS] Test 13 passed.\n")
+
+    cat("\n[Test 14] v1.5.0 End-to-End Integration Checks (14c-14i)...\n")
+    get_tbl_notes <- function(tbl) {
+        paste(c(
+            tryCatch(unlist(tbl$notes, use.names = FALSE), error = function(e) character(0)),
+            utils::capture.output(print(tbl))
+        ), collapse = "\n")
+    }
+
+    # 14c. Fix #3: Missing values — centering must be computed on the listwise analysis sample
+    set.seed(1503)
+    df_14c <- data.frame(
+        X = stats::rnorm(240L),
+        W = stats::rnorm(240L, mean = 3.0, sd = 1.0)
+    )
+    df_14c$Y <- 0.4 * df_14c$X + 0.3 * df_14c$W + 0.25 * df_14c$X * df_14c$W + stats::rnorm(240L, 0, 0.8)
+    # Systematically drop Y when W is high so full-sample mean(W) != complete-case mean(W)
+    drop_idx <- which(df_14c$W > 3.2)
+    df_14c$Y[drop_idx[seq_len(min(length(drop_idx), 60L))]] <- NA_real_
+    stopifnot(abs(mean(df_14c$W) - mean(df_14c$W[!is.na(df_14c$Y)])) > 0.2)
+    res_14c <- AmosSEM::amossem(
+        data = df_14c,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("X", "W", "Y"),
+        moderations = list(list(predictor = list("X"), outcome = list("Y"), moderator = list("W"))),
+        modCentering = TRUE
+    )
+    sl_14c <- res_14c$simpleSlopesTable$asDF
+    mean_row_14c <- sl_14c[grepl("Mean", sl_14c$level), , drop = FALSE]
+    stopifnot(nrow(mean_row_14c) == 1L && abs(mean_row_14c$w_val[1L]) < 1e-6)
+    cat(sprintf("  [14c] OK (analysis-sample Mean w_val = %.2e)\n", mean_row_14c$w_val[1L]))
+
+    # 14d. Fix #4: Multi-group simple slopes must probe each group's own mean (NOT grand mean 0)
+    set.seed(1504)
+    n_g <- 150L
+    df_14d <- data.frame(
+        G = factor(rep(c("LowGrp", "HighGrp"), each = n_g)),
+        X = stats::rnorm(2L * n_g),
+        W = c(stats::rnorm(n_g, -1.0, 0.7), stats::rnorm(n_g, +1.0, 0.7))
+    )
+    df_14d$Y <- 0.3 * df_14d$X + 0.2 * df_14d$W + 0.3 * df_14d$X * df_14d$W + stats::rnorm(2L * n_g, 0, 0.7)
+    res_14d <- AmosSEM::amossem(
+        data = df_14d,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("X", "W", "Y"),
+        moderations = list(list(predictor = list("X"), outcome = list("Y"), moderator = list("W"))),
+        groupVar = "G",
+        modCentering = TRUE
+    )
+    sl_14d <- res_14d$simpleSlopesTable$asDF
+    mg_means <- sl_14d[grepl("Group Mean", sl_14d$level), , drop = FALSE]
+    stopifnot(nrow(mg_means) == 2L)
+    w_low_g <- mg_means$w_val[mg_means$group == "LowGrp"]
+    w_high_g <- mg_means$w_val[mg_means$group == "HighGrp"]
+    stopifnot(length(w_low_g) == 1L && length(w_high_g) == 1L)
+    stopifnot(w_low_g < -0.5 && w_high_g > 0.5)
+    cat(sprintf("  [14d] OK (LowGrp mean W=%.2f, HighGrp mean W=%.2f)\n", w_low_g, w_high_g))
+
+    # 14e. Fix #5: Dual-stage moderated mediation (Model 58: same W on X->M and M->Y)
+    set.seed(1505)
+    n_58 <- 260L
+    df_58 <- data.frame(
+        X = stats::rnorm(n_58),
+        W = stats::rnorm(n_58)
+    )
+    df_58$M <- 0.45 * df_58$X + 0.20 * df_58$W + 0.30 * df_58$X * df_58$W + stats::rnorm(n_58, 0, 0.7)
+    df_58$Y <- 0.50 * df_58$M + 0.20 * df_58$X + 0.15 * df_58$W + 0.25 * df_58$M * df_58$W + stats::rnorm(n_58, 0, 0.7)
+    res_14e <- AmosSEM::amossem(
+        data = df_58,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("X", "M", "W", "Y"),
+        moderations = list(
+            list(predictor = list("X"), outcome = list("M"), moderator = list("W")),
+            list(predictor = list("M"), outcome = list("Y"), moderator = list("W"))
+        ),
+        mediations = list(list(predictor = list("X"), mediator = list("M"), outcome = list("Y"))),
+        medBootstrap = TRUE,
+        bootSamples = 120L,
+        bootSeed = 42L,
+        bootCiType = "perc"
+    )
+    mm_14e <- res_14e$modMedTable$asDF
+    stopifnot(!any(grepl("^1st Stage$|^2nd Stage$", mm_14e$stage)))
+    stopifnot(sum(grepl("^Dual-Stage", mm_14e$stage)) == 4L) # Low, Mean, High, Diff
+    # Check exact quadratic formula (a1 + a3*w)*(b1 + b3*w) matches table
+    reg_14e <- res_14e$regressionsTable$asDF
+    a1 <- reg_14e$est[reg_14e$from == "X" & reg_14e$to == "M"][1L]
+    a3 <- reg_14e$est[reg_14e$to == "M" & reg_14e$role == "Moderation"][1L]
+    b1 <- reg_14e$est[reg_14e$from == "M" & reg_14e$to == "Y"][1L]
+    b3 <- reg_14e$est[reg_14e$to == "Y" & reg_14e$role == "Moderation"][1L]
+    sl_14e_xm <- res_14e$simpleSlopesTable$asDF[res_14e$simpleSlopesTable$asDF$path_label == "X → M", , drop = FALSE]
+    w_probes_58 <- sl_14e_xm$w_val
+    expected_58 <- c((a1 + a3 * w_probes_58) * (b1 + b3 * w_probes_58))
+    expected_58 <- c(expected_58, expected_58[3L] - expected_58[1L])
+    stopifnot(max(abs(mm_14e$imm - expected_58)) < 1e-6)
+    cat("  [14e] OK\n")
+
+    # 14f. Fix #6: Bootstrap draws used in simpleSlopesTable & modMedTable (BC and perc)
+    sl_notes_14e <- get_tbl_notes(res_14e$simpleSlopesTable)
+    mm_notes_14e <- get_tbl_notes(res_14e$modMedTable)
+    stopifnot(grepl("Bootstrap", sl_notes_14e) && !grepl("Delta-method SEs", sl_notes_14e))
+    stopifnot(grepl("Bootstrap", mm_notes_14e) && !grepl("Delta-method SEs", mm_notes_14e))
+    # Verify BC (bca.simple) runs via fit cache without error and produces valid finite CIs
+    res_14f_bc <- AmosSEM::amossem(
+        data = df_58,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("X", "M", "W", "Y"),
+        moderations = list(
+            list(predictor = list("X"), outcome = list("M"), moderator = list("W")),
+            list(predictor = list("M"), outcome = list("Y"), moderator = list("W"))
+        ),
+        mediations = list(list(predictor = list("X"), mediator = list("M"), outcome = list("Y"))),
+        medBootstrap = TRUE,
+        bootSamples = 120L,
+        bootSeed = 42L,
+        bootCiType = "bca.simple"
+    )
+    stopifnot(all(is.finite(res_14f_bc$simpleSlopesTable$asDF$ci_lower)))
+    stopifnot(all(is.finite(res_14f_bc$modMedTable$asDF$ci_lower)))
+    stopifnot(grepl("BC \\(bias-corrected\\)", res_14f_bc$modelInfo$content))
+    cat("  [14f] OK\n")
+
+    # 14g. Fix #7 & #9: BC option title in .a.yaml & lavaan version / Std. CI label in modelInfo
+    a_yaml_txt <- paste(readLines("jamovi/amossem.a.yaml", warn = FALSE), collapse = "\n")
+    stopifnot(grepl("Bias-Corrected \\(BC\\)", a_yaml_txt))
+    stopifnot(!grepl("Bias-Corrected \\(BCa\\)", a_yaml_txt))
+    stopifnot(grepl("lavaan", res_14e$modelInfo$content) && grepl("Std\\. CI:", res_14e$modelInfo$content))
+    cat("  [14g] OK\n")
+
+    # 14h. Fix #8 & #10: Product-of-SDs interaction beta note & uncentered W=0 note
+    reg_notes_14e <- get_tbl_notes(res_14e$regressionsTable)
+    stopifnot(grepl("β_std", reg_notes_14e) && grepl("SD\\(X\\)", reg_notes_14e))
+    res_14h_unc <- AmosSEM::amossem(
+        data = df_58,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("X", "M", "W", "Y"),
+        moderations = list(list(predictor = list("X"), outcome = list("M"), moderator = list("W"))),
+        mediations = list(list(predictor = list("X"), mediator = list("M"), outcome = list("Y"))),
+        modCentering = FALSE
+    )
+    ind_notes_14h <- get_tbl_notes(res_14h_unc$indirectTable)
+    reg_notes_14h <- get_tbl_notes(res_14h_unc$regressionsTable)
+    stopifnot(grepl("W = 0", ind_notes_14h) && grepl("NOT at Mean", ind_notes_14h))
+    stopifnot(grepl("W = 0", reg_notes_14h))
+    cat("  [14h] OK\n")
+
+    # 14i. Fix #11: Variable & factor names with spaces, hyphens, and parentheses end-to-end
+    df_14i <- data.frame(
+        "BO total" = demo_df$s1,
+        "TI-6" = demo_df$e1,
+        "PE (score)" = demo_df$w1,
+        "Outcome-1" = demo_df$p1,
+        "x-1" = demo_df$s1,
+        "x-2" = demo_df$s2,
+        "x-3" = demo_df$s3,
+        "y-1" = demo_df$p1,
+        "y-2" = demo_df$p2,
+        "y-3" = demo_df$p3,
+        "Job Role" = demo_df$Edu,
+        check.names = FALSE,
+        stringsAsFactors = FALSE
+    )
+    res_14i <- AmosSEM::amossem(
+        data = df_14i,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("BO total", "TI-6", "PE (score)", "Outcome-1"),
+        mediations = list(list(predictor = list("BO total"), mediator = list("TI-6"), outcome = list("Outcome-1"))),
+        moderations = list(list(predictor = list("BO total"), outcome = list("Outcome-1"), moderator = list("PE (score)"))),
+        controlVars = c("Job Role"),
+        showSyntax = TRUE,
+        showDiagram = TRUE,
+        showApa = TRUE
+    )
+    stopifnot(res_14i$fitTable$rowCount == 1L)
+    reg_14i <- res_14i$regressionsTable$asDF
+    ind_14i <- res_14i$indirectTable$asDF
+    sl_14i <- res_14i$simpleSlopesTable$asDF
+    stopifnot(any(reg_14i$from == "BO total") && any(reg_14i$to == "Outcome-1"))
+    stopifnot(any(grepl("BO total → TI-6 → Outcome-1", ind_14i$pathDesc)))
+    stopifnot(any(sl_14i$moderator == "PE (score)"))
+    stopifnot(grepl("BO total", res_14i$apaSummary$content) && grepl("TI-6", res_14i$apaSummary$content))
+    stopifnot(!is.null(res_14i$diagram$state))
+    png_14i <- file.path(out_dir, "diagram_aliased_names.png")
+    grDevices::png(png_14i, width = 1000, height = 680, res = 130)
+    amos_render_diagram(res_14i$diagram$state)
+    grDevices::dev.off()
+    stopifnot(file.exists(png_14i) && file.info(png_14i)$size > 1000)
+    # Also test latent factors with spaces/hyphens for loadingsTable & reliabilityTable
+    res_14i_lat <- AmosSEM::amossem(
+        data = df_14i,
+        factors = list(
+            list(label = "Latent X-1", vars = c("x-1", "x-2", "x-3")),
+            list(label = "Latent Y-1", vars = c("y-1", "y-2", "y-3"))
+        ),
+        structuralModels = list(list(), list(list("Latent X-1"))),
+        showReliability = TRUE
+    )
+    stopifnot(res_14i_lat$fitTable$rowCount == 1L)
+    stopifnot(any(res_14i_lat$loadingsTable$asDF$latent == "Latent X-1"))
+    stopifnot(any(res_14i_lat$loadingsTable$asDF$indicator == "x-1"))
+    stopifnot(any(res_14i_lat$reliabilityTable$asDF$latent == "Latent X-1"))
+    cat("  [14i] OK\n")
+
+    cat("[PASS] Test 14 passed.\n\n=== ALL 14 AmosSEM v1.5.0 TESTS PASSED SUCCESSFULLY! ===\n")
 } else {
-    cat("[SKIP] Tests 10-13 skipped (jmvcore or installed AmosSEM package not available locally).\n")
+    cat("[SKIP] Tests 10-14 (jmvcore integration) skipped (jmvcore or installed AmosSEM package not available locally).\n")
 }

@@ -862,12 +862,13 @@ amos_generate_apa <- function(
 
     # Control variables summary sentence
     if (!is.null(control_vars_desc) && length(control_vars_desc) > 0L) {
+        cv_disp <- vapply(control_vars_desc, fmt_var, character(1))
         tgt_txt <- if (!is.null(control_targets) && length(control_targets) > 0L) {
-            paste0(" (applied to ", paste(control_targets, collapse = ", "), ")")
+            paste0(" (applied to ", paste(vapply(control_targets, fmt_var, character(1)), collapse = ", "), ")")
         } else ""
         parts <- c(parts, paste0(
             "All structural paths were estimated while controlling for ",
-            paste(control_vars_desc, collapse = ", "), tgt_txt, "."
+            paste(cv_disp, collapse = ", "), tgt_txt, "."
         ))
     }
 
@@ -909,8 +910,9 @@ amos_generate_apa <- function(
             n_show <- min(nrow(sig_reg), 6L)
             descs <- vapply(seq_len(n_show), function(i) {
                 rhs_disp <- fmt_var(sig_reg$rhs[i])
+                lhs_disp <- fmt_var(sig_reg$lhs[i])
                 paste0(
-                    rhs_disp, " &rarr; ", sig_reg$lhs[i],
+                    rhs_disp, " &rarr; ", lhs_disp,
                     " (&beta; = ", fmt_d3(sig_reg$std.all[i]),
                     ", <i>B</i> = ", fmt_d2(sig_reg$est[i]),
                     ", ", fmt_p(sig_reg$pvalue[i]), ")"
@@ -980,13 +982,15 @@ amos_generate_apa <- function(
         }
     }
 
-    # Hayes (2015) Index of Moderated Mediation (IMM) summary
+    # Hayes (2015) IMM & Dual-Stage (Model 58) moderated mediation summary
     if (!is.null(modmed_df) && nrow(modmed_df) > 0L) {
-        n_show <- min(nrow(modmed_df), 3L)
+        has_dual <- any(grepl("^Dual-Stage", modmed_df$stage))
+        n_show <- min(nrow(modmed_df), if (has_dual) 4L else 3L)
         imm_descs <- vapply(seq_len(n_show), function(i) {
+            est_lbl <- if (grepl("^Dual-Stage", modmed_df$stage[i])) "est" else "IMM"
             paste0(
                 modmed_df$med_path[i], " by ", modmed_df$moderator[i],
-                " [", modmed_df$stage[i], "]: IMM = ", fmt_d3(modmed_df$imm[i]),
+                " [", modmed_df$stage[i], "]: ", est_lbl, " = ", fmt_d3(modmed_df$imm[i]),
                 ", ", ci_lvl_txt, "% CI [", fmt_d3(modmed_df$ci_lower[i]), ", ", fmt_d3(modmed_df$ci_upper[i]), "], ",
                 fmt_p(modmed_df$pvalue[i])
             )

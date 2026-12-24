@@ -24,10 +24,11 @@ amos_extract_term_name <- function(val) {
 }
 
 #' Helper: safely center a numeric vector (returns centered vector + mean/sd)
-amos_center_vec <- function(x, do_center = TRUE) {
+amos_center_vec <- function(x, do_center = TRUE, idx = NULL) {
     xn <- suppressWarnings(as.numeric(x))
-    mu <- mean(xn, na.rm = TRUE)
-    sd_val <- stats::sd(xn, na.rm = TRUE)
+    x_ref <- if (!is.null(idx)) xn[idx] else xn
+    mu <- mean(x_ref, na.rm = TRUE)
+    sd_val <- stats::sd(x_ref, na.rm = TRUE)
     if (!is.finite(mu)) mu <- 0
     if (!is.finite(sd_val)) sd_val <- NA_real_
     xc <- if (isTRUE(do_center)) xn - mu else xn
@@ -52,18 +53,19 @@ amos_rank_indicators <- function(df, inds) {
 }
 
 #' Helper: double-mean-center product of two numeric vectors
-amos_make_product <- function(x, y, do_center = TRUE) {
-    xc <- amos_center_vec(x, do_center = do_center)$x
-    yc <- amos_center_vec(y, do_center = do_center)$x
+amos_make_product <- function(x, y, do_center = TRUE, idx = NULL) {
+    xc <- amos_center_vec(x, do_center = do_center, idx = idx)$x
+    yc <- amos_center_vec(y, do_center = do_center, idx = idx)$x
     prod_raw <- xc * yc
     if (isTRUE(do_center)) {
-        mu_p <- mean(prod_raw, na.rm = TRUE)
+        p_ref <- if (!is.null(idx)) prod_raw[idx] else prod_raw
+        mu_p <- mean(p_ref, na.rm = TRUE)
         if (is.finite(mu_p)) prod_raw <- prod_raw - mu_p
     }
     prod_raw
 }
 
-#' Prepare data, augmented factors, augmented paths, and moderation metadata
+#' Prepare data, augmented factors, augmented paths, covariances, and moderation metadata
 #' from user-friendly (predictor, outcome, moderator) triples.
 #'
 #' @param data data.frame
@@ -72,27 +74,56 @@ amos_make_product <- function(x, y, do_center = TRUE) {
 #' @param moderations List of moderations: list(list(predictor="X", outcome="Y", moderator="W"), ...)
 #' @param mod_method Character: "double_mean" or "composite"
 #' @param center Logical: whether to mean-center / double-mean-center
-#' @return List(data, factors, paths, mod_specs, mod_display_map, mod_ws, notes)
+#' @param covariances List of existing covariances: list(list(var1="a", var2="b"), ...)
+#' @param treat_ordered Logical: ordinal/WLSMV mode flag
+#' @param sample_idx Optional logical/integer vector identifying the analysis sample for centering
+#' @param orig_name_map Optional named list mapping internal aliases back to display names
+#' @return List(data, factors, paths, covariances, mod_specs, mod_display_map, mod_ws, notes)
 amos_prepare_moderation <- function(
     data,
     factors = list(),
     paths = list(),
     moderations = list(),
     mod_method = "double_mean",
-    center = TRUE
+    center = TRUE,
+    covariances = list(),
+    treat_ordered = FALSE,
+    sample_idx = NULL,
+    orig_name_map = list()
 ) {
     df <- as.data.frame(data)
     factors_aug <- if (is.null(factors)) list() else factors
     paths_aug <- if (is.null(paths)) list() else paths
+    covs_aug <- if (is.null(covariances)) list() else covariances
     mod_specs <- list()
     mod_display_map <- list()
     mod_notes <- character(0)
+    disp_nm <- function(nm) {
+        s <- as.character(nm)[1L]
+        if (!is.null(orig_name_map) && length(orig_name_map) > 0L && !is.na(s) && (s %in% names(orig_name_map))) {
+            return(as.character(orig_name_map[[s]]))
+        }
+        s
+    }
+
+    idx_use <- NULL
+    if (!is.null(sample_idx) && nrow(df) > 0L) {
+        if (is.logical(sample_idx) && length(sample_idx) == nrow(df)) {
+            sm <- !is.na(sample_idx) & sample_idx
+            if (sum(sm) >= 2L) idx_use <- sm
+        } else if (is.numeric(sample_idx)) {
+            ii <- unique(as.integer(sample_idx))
+            ii <- ii[!is.na(ii) & ii >= 1L & ii <= nrow(df)]
+            if (length(ii) >= 2L) idx_use <- ii
+        }
+    }
 
     if (is.null(moderations) || length(moderations) == 0L) {
         return(list(
             data = df,
             factors = factors_aug,
             paths = paths_aug,
+            covariances = covs_aug,
             mod_specs = mod_specs,
             mod_display_map = mod_display_map,
             mod_ws = character(0),
@@ -187,8 +218,9 @@ amos_prepare_moderation <- function(
         if (nm %in% names(obs_info_cache)) {
             return(obs_info_cache[[nm]])
         }
+        nm_disp <- disp_nm(nm)
         if (!(nm %in% names(df))) {
-            return(list(ok = FALSE, note = paste0(role_label, " '", nm, "' was not found in the dataset.")))
+            return(list(ok = FALSE, note = paste0(role_label, " '", nm_disp, "' was not found in the dataset.")))
         }
         raw <- df[[nm]]
         is_binary <- FALSE
@@ -197,14 +229,14 @@ amos_prepare_moderation <- function(
             non_na <- unique(as.character(raw[!is.na(raw)]))
             lvls <- if (is.factor(raw)) levels(droplevels(raw)) else sort(non_na)
             if (length(lvls) < 2L) {
-                return(list(ok = FALSE, note = paste0(role_label, " '", nm, "' has fewer than 2 categories; skipped.")))
+                return(list(ok = FALSE, note = paste0(role_label, " '", nm_disp, "' has fewer than 2 categories; skipped.")))
             }
             if (length(lvls) > 2L) {
                 return(list(
                     ok = FALSE,
                     note = paste0(
-                        role_label, " '", nm, "' has ", length(lvls),
-                        " categories. For 3+ category moderators, please drag '", nm,
+                        role_label, " '", nm_disp, "' has ", length(lvls),
+                        " categories. For 3+ category moderators, please drag '", nm_disp,
                         "' into Grouping Variable (Multi-Group Analysis) instead."
                     )
                 ))
@@ -219,17 +251,16 @@ amos_prepare_moderation <- function(
             }
         }
 
-        mu_raw <- mean(num_raw, na.rm = TRUE)
-        sd_raw <- stats::sd(num_raw, na.rm = TRUE)
+        num_ref <- if (!is.null(idx_use)) num_raw[idx_use] else num_raw
+        mu_raw <- mean(num_ref, na.rm = TRUE)
+        sd_raw <- stats::sd(num_ref, na.rm = TRUE)
         if (!is.finite(mu_raw)) mu_raw <- 0
         if (!is.finite(sd_raw) || sd_raw <= 0) {
-            return(list(ok = FALSE, note = paste0(role_label, " '", nm, "' has zero variance; skipped.")))
+            return(list(ok = FALSE, note = paste0(role_label, " '", nm_disp, "' has zero variance in the analysis sample; skipped.")))
         }
 
-        # Store raw-scale dummy/numeric values in df[[nm]] (keeping centering clean in centered copy)
+        # Store centered values computed strictly on the analysis sample when provided
         centered_vals <- if (isTRUE(center)) num_raw - mu_raw else num_raw
-        # For obs x obs or interaction modeling: replace column with numeric (and centered if requested)
-        # Keep uncentered column only if user disabled centering
         df[[nm]] <<- centered_vals
 
         info <- list(
@@ -253,9 +284,12 @@ amos_prepare_moderation <- function(
         w <- amos_extract_term_name(m$moderator)
 
         if (!nzchar(x) || !nzchar(y) || !nzchar(w)) next
+        x_disp <- disp_nm(x)
+        y_disp <- disp_nm(y)
+        w_disp <- disp_nm(w)
         if (identical(x, y) || identical(w, y) || identical(x, w)) {
             mod_notes <- c(mod_notes, paste0(
-                "Skipped invalid moderation triple (", x, " → ", y, " by ", w, "): variables must be distinct."
+                "Skipped invalid moderation triple (", x_disp, " → ", y_disp, " by ", w_disp, "): variables must be distinct."
             ))
             next
         }
@@ -263,14 +297,14 @@ amos_prepare_moderation <- function(
         # Specific guard for second-order latent factors as predictor/moderator
         if (x %in% second_order_latents) {
             mod_notes <- c(mod_notes, paste0(
-                "Moderation skipped: Predictor '", x,
+                "Moderation skipped: Predictor '", x_disp,
                 "' is a second-order latent factor, which is not yet supported as a moderation predictor. Use a first-order latent factor or observed variable."
             ))
             next
         }
         if (w %in% second_order_latents) {
             mod_notes <- c(mod_notes, paste0(
-                "Moderation skipped: Moderator '", w,
+                "Moderation skipped: Moderator '", w_disp,
                 "' is a second-order latent factor, which is not yet supported as a moderator. Use a first-order latent factor or observed variable."
             ))
             next
@@ -282,20 +316,20 @@ amos_prepare_moderation <- function(
 
         # Validate X, W, and Y exist either as latent factor or dataset column
         if (!x_is_lat && !(x %in% names(df))) {
-            mod_notes <- c(mod_notes, paste0("Moderation skipped: Predictor '", x, "' not found as a latent factor or data column."))
+            mod_notes <- c(mod_notes, paste0("Moderation skipped: Predictor '", x_disp, "' not found as a latent factor or data column."))
             next
         }
         if (!w_is_lat && !(w %in% names(df))) {
-            mod_notes <- c(mod_notes, paste0("Moderation skipped: Moderator '", w, "' not found as a latent factor or data column."))
+            mod_notes <- c(mod_notes, paste0("Moderation skipped: Moderator '", w_disp, "' not found as a latent factor or data column."))
             next
         }
         if (!y_is_lat && !(y %in% names(df))) {
-            mod_notes <- c(mod_notes, paste0("Moderation skipped: Outcome '", y, "' not found as a latent factor or data column."))
+            mod_notes <- c(mod_notes, paste0("Moderation skipped: Outcome '", y_disp, "' not found as a latent factor or data column."))
             next
         }
 
         pair_key <- paste0(x, "|||", w)
-        disp_label <- paste0(x, " × ", w)
+        disp_label <- paste0(x_disp, " × ", w_disp)
 
         # Reuse interaction metadata if exact same (X, W) was already constructed for another outcome Y2
         if (pair_key %in% names(created_ints)) {
@@ -326,9 +360,9 @@ amos_prepare_moderation <- function(
             }
             if (isTRUE(w_info$is_binary)) {
                 mod_notes <- c(mod_notes, paste0(
-                    "Binary moderator '", w, "' auto-coded as 0 = ", w_info$levels[1L],
+                    "Binary moderator '", w_disp, "' auto-coded as 0 = ", w_info$levels[1L],
                     ", 1 = ", w_info$levels[2L],
-                    if (isTRUE(center)) " (mean-centered)." else "."
+                    if (isTRUE(center)) " (mean-centered on analysis sample)." else "."
                 ))
             }
         }
@@ -345,19 +379,19 @@ amos_prepare_moderation <- function(
         w_mean_raw <- if (!w_is_lat) w_info$mean_raw else 0
         w_sd_raw <- if (!w_is_lat) w_info$sd_raw else NA_real_
 
-        # Pre-compute centered composite scores if needed
+        # Pre-compute centered composite scores on analysis sample if needed
         compute_comp <- function(inds) {
             sub_df <- as.data.frame(lapply(df[, inds, drop = FALSE], function(col) {
                 if (requireNamespace("jmvcore", quietly = TRUE)) jmvcore::toNumeric(col) else suppressWarnings(as.numeric(col))
             }))
             rm_vals <- rowMeans(sub_df, na.rm = TRUE)
             rm_vals[is.nan(rm_vals)] <- NA_real_
-            amos_center_vec(rm_vals, do_center = isTRUE(center))
+            amos_center_vec(rm_vals, do_center = isTRUE(center), idx = idx_use)
         }
 
         if (!x_is_lat && !w_is_lat) {
             # Case 1: Observed X x Observed W
-            df[[int_name]] <- amos_make_product(x_info$raw_vals, w_info$raw_vals, do_center = isTRUE(center))
+            df[[int_name]] <- amos_make_product(x_info$raw_vals, w_info$raw_vals, do_center = isTRUE(center), idx = idx_use)
             method_used <- "observed_product"
         } else if (x_is_lat && !w_is_lat) {
             # Case 2a: Latent X x Observed W
@@ -368,13 +402,13 @@ amos_prepare_moderation <- function(
                 p_cols <- character(length(inds_x))
                 for (j in seq_along(inds_x)) {
                     pc <- paste0(int_name, "_p", j)
-                    df[[pc]] <- amos_make_product(df[[inds_x[j]]], w_info$raw_vals, do_center = isTRUE(center))
+                    df[[pc]] <- amos_make_product(df[[inds_x[j]]], w_info$raw_vals, do_center = isTRUE(center), idx = idx_use)
                     p_cols[j] <- pc
                 }
                 factors_aug[[length(factors_aug) + 1L]] <- list(label = int_name, vars = p_cols)
                 int_is_lat <- TRUE
             } else {
-                df[[int_name]] <- amos_make_product(x_comp$x, w_info$raw_vals, do_center = isTRUE(center))
+                df[[int_name]] <- amos_make_product(x_comp$x, w_info$raw_vals, do_center = isTRUE(center), idx = idx_use)
                 method_used <- "composite"
             }
         } else if (!x_is_lat && w_is_lat) {
@@ -386,13 +420,13 @@ amos_prepare_moderation <- function(
                 p_cols <- character(length(inds_w))
                 for (j in seq_along(inds_w)) {
                     pc <- paste0(int_name, "_p", j)
-                    df[[pc]] <- amos_make_product(x_info$raw_vals, df[[inds_w[j]]], do_center = isTRUE(center))
+                    df[[pc]] <- amos_make_product(x_info$raw_vals, df[[inds_w[j]]], do_center = isTRUE(center), idx = idx_use)
                     p_cols[j] <- pc
                 }
                 factors_aug[[length(factors_aug) + 1L]] <- list(label = int_name, vars = p_cols)
                 int_is_lat <- TRUE
             } else {
-                df[[int_name]] <- amos_make_product(x_info$raw_vals, w_comp$x, do_center = isTRUE(center))
+                df[[int_name]] <- amos_make_product(x_info$raw_vals, w_comp$x, do_center = isTRUE(center), idx = idx_use)
                 method_used <- "composite"
             }
         } else {
@@ -413,13 +447,13 @@ amos_prepare_moderation <- function(
                 p_cols <- character(m_pairs)
                 for (j in seq_len(m_pairs)) {
                     pc <- paste0(int_name, "_p", j)
-                    df[[pc]] <- amos_make_product(df[[rx[j]]], df[[rw[j]]], do_center = isTRUE(center))
+                    df[[pc]] <- amos_make_product(df[[rx[j]]], df[[rw[j]]], do_center = isTRUE(center), idx = idx_use)
                     p_cols[j] <- pc
                 }
                 factors_aug[[length(factors_aug) + 1L]] <- list(label = int_name, vars = p_cols)
                 int_is_lat <- TRUE
             } else {
-                df[[int_name]] <- amos_make_product(x_comp$x, w_comp$x, do_center = isTRUE(center))
+                df[[int_name]] <- amos_make_product(x_comp$x, w_comp$x, do_center = isTRUE(center), idx = idx_use)
                 method_used <- "composite"
                 mod_notes <- c(mod_notes, paste0(
                     "Moderation ", disp_label, " used composite score interaction (fewer than 2 indicators on a latent factor)."
@@ -454,6 +488,83 @@ amos_prepare_moderation <- function(
         mod_specs[[length(mod_specs) + 1L]] <- spec
     }
 
+    # Fix #1: Ensure exogenous latent factors (including latent interaction product factors)
+    # are allowed to covary with exogenous observed moderation terms (e.g., Latent X x Obs W),
+    # keeping lavaan's fixed.x = TRUE intact by never mentioning obs1 ~~ obs2.
+    if (length(mod_specs) > 0L) {
+        all_lat_aug <- character(0)
+        so_children <- character(0)
+        rhs_aug_map <- list()
+        if (length(factors_aug) > 0L) {
+            for (f in factors_aug) {
+                lbl <- trimws(as.character(if (is.null(f$label)) "" else f$label))
+                vs_all <- if (is.null(f$vars)) character(0) else trimws(as.character(unlist(f$vars, use.names = FALSE)))
+                vs_all <- vs_all[!is.na(vs_all) & nzchar(vs_all)]
+                if (nzchar(lbl) && length(vs_all) > 0L) {
+                    all_lat_aug <- c(all_lat_aug, lbl)
+                    rhs_aug_map[[lbl]] <- unique(vs_all)
+                }
+            }
+        }
+        all_lat_aug <- unique(all_lat_aug)
+        for (lbl in all_lat_aug) {
+            cl <- intersect(rhs_aug_map[[lbl]], all_lat_aug)
+            if (length(cl) > 0L) so_children <- c(so_children, cl)
+        }
+        so_children <- unique(so_children)
+
+        endo_aug <- if (length(paths_aug) > 0L) {
+            unique(vapply(paths_aug, function(p) trimws(as.character(if (is.null(p$to)) "" else p$to)), character(1)))
+        } else character(0)
+        exog_lats <- setdiff(all_lat_aug, unique(c(endo_aug, so_children)))
+
+        mod_obs_cands <- unique(unlist(lapply(mod_specs, function(sp) {
+            c(
+                if (!isTRUE(sp$x_is_lat)) sp$x else character(0),
+                if (!isTRUE(sp$w_is_lat)) sp$w else character(0),
+                if (!isTRUE(sp$int_is_lat)) sp$int_name else character(0)
+            )
+        }), use.names = FALSE))
+        exog_mod_obs <- setdiff(mod_obs_cands, unique(c(endo_aug, all_lat_aug)))
+
+        if (length(exog_lats) > 0L && length(exog_mod_obs) > 0L) {
+            if (isTRUE(treat_ordered)) {
+                mod_notes <- c(mod_notes, "Ordinal (WLSMV) mode uses conditional exogenous covariates; exogenous latent ↔ observed moderation covariances were omitted automatically.")
+            } else {
+                existing_cov_keys <- character(0)
+                if (length(covs_aug) > 0L) {
+                    for (cv in covs_aug) {
+                        v1 <- trimws(as.character(if (is.null(cv$var1)) "" else cv$var1))
+                        v2 <- trimws(as.character(if (is.null(cv$var2)) "" else cv$var2))
+                        if (nzchar(v1) && nzchar(v2)) {
+                            existing_cov_keys <- c(existing_cov_keys, paste(sort(c(v1, v2)), collapse = "|||"))
+                        }
+                    }
+                }
+                added_mod_covs <- character(0)
+                for (lv in exog_lats) {
+                    for (ov in exog_mod_obs) {
+                        if (identical(lv, ov)) next
+                        ck <- paste(sort(c(lv, ov)), collapse = "|||")
+                        if (!(ck %in% existing_cov_keys)) {
+                            covs_aug[[length(covs_aug) + 1L]] <- list(var1 = lv, var2 = ov)
+                            existing_cov_keys <- c(existing_cov_keys, ck)
+                            lv_d <- if (lv %in% names(mod_display_map)) mod_display_map[[lv]] else disp_nm(lv)
+                            ov_d <- if (ov %in% names(mod_display_map)) mod_display_map[[ov]] else disp_nm(ov)
+                            added_mod_covs <- c(added_mod_covs, paste0(lv_d, " ↔ ", ov_d))
+                        }
+                    }
+                }
+                if (length(added_mod_covs) > 0L) {
+                    mod_notes <- c(mod_notes, paste0(
+                        "Auto-added exogenous latent ↔ observed moderation covariance(s): ",
+                        paste(added_mod_covs, collapse = ", "), "."
+                    ))
+                }
+            }
+        }
+    }
+
     mod_ws <- if (length(mod_specs) > 0L) {
         unique(vapply(mod_specs, function(s) s$w, character(1)))
     } else {
@@ -464,6 +575,7 @@ amos_prepare_moderation <- function(
         data = df,
         factors = factors_aug,
         paths = paths_aug,
+        covariances = covs_aug,
         mod_specs = mod_specs,
         mod_display_map = mod_display_map,
         mod_ws = mod_ws,
@@ -509,7 +621,134 @@ amos_get_cov_vcov <- function(V, free1, free2) {
     as.numeric(V[free1, free2])
 }
 
-#' Compute Delta-Method Simple Slopes for all specified moderations
+#' Extract the exact fitted analysis-sample rows for group g via lavInspect("case.idx")
+#'
+#' @param fit Fitted lavaan object
+#' @param data data.frame passed to lavaan
+#' @param g Integer group index
+#' @param n_groups Integer total number of groups
+#' @param group_var Optional grouping column name
+#' @param g_lbl Optional group label string
+#' @return data.frame subset matching the exact cases analyzed in group g
+amos_get_group_fit_data <- function(fit, data, g = 1L, n_groups = 1L, group_var = NULL, g_lbl = "") {
+    if (is.null(data) || !is.data.frame(data) || nrow(data) == 0L) {
+        return(NULL)
+    }
+    case_idx <- tryCatch(lavaan::lavInspect(fit, "case.idx"), error = function(e) NULL)
+    idx_g <- NULL
+    if (is.list(case_idx)) {
+        if (g >= 1L && g <= length(case_idx)) idx_g <- case_idx[[g]]
+    } else if (is.numeric(case_idx) && n_groups <= 1L) {
+        idx_g <- case_idx
+    }
+    if (!is.null(idx_g) && length(idx_g) > 0L) {
+        ii <- as.integer(idx_g)
+        ii <- ii[!is.na(ii) & ii >= 1L & ii <= nrow(data)]
+        if (length(ii) > 0L) {
+            return(data[ii, , drop = FALSE])
+        }
+    }
+    if (!is.null(group_var) && nzchar(as.character(group_var)) && (group_var %in% names(data)) && nzchar(g_lbl)) {
+        return(data[!is.na(data[[group_var]]) & as.character(data[[group_var]]) == g_lbl, , drop = FALSE])
+    }
+    data
+}
+
+#' Resolve probing values of W for group g on the exact scale entered into lavaan
+#'
+#' Uses group g's actual analysis-sample mean and SD (or FIML sampstat / latent mean.lv)
+#' so "Mean" in single-group missing-data and multi-group models truly equals group g's mean.
+amos_resolve_w_probes <- function(
+    sp,
+    fit,
+    data,
+    g = 1L,
+    df_g_fit = NULL,
+    cmat = NULL,
+    mean_lv_g = NULL,
+    sampstat_g = NULL,
+    has_group = FALSE
+) {
+    if (isTRUE(sp$w_is_binary) && length(sp$w_levels) == 2L) {
+        w_vals <- if (isTRUE(sp$centered)) {
+            c(-sp$w_mean_raw, 1.0 - sp$w_mean_raw)
+        } else {
+            c(0.0, 1.0)
+        }
+        lvl_names <- c(
+            paste0(sp$w_levels[1L], " (0)"),
+            paste0(sp$w_levels[2L], " (1)")
+        )
+        return(list(
+            w_vals = w_vals,
+            lvl_names = lvl_names,
+            w_center = mean(w_vals),
+            sd_w = abs(w_vals[2L] - w_vals[1L]),
+            diff_label = paste0("Diff (", sp$w_levels[2L], " − ", sp$w_levels[1L], ")"),
+            is_binary = TRUE
+        ))
+    }
+
+    if (isTRUE(sp$w_is_lat)) {
+        sd_w <- NA_real_
+        if (isTRUE(sp$int_is_lat) && is.matrix(cmat) && (sp$w %in% rownames(cmat))) {
+            v_w <- as.numeric(cmat[sp$w, sp$w])
+            if (is.finite(v_w) && v_w > 0) sd_w <- sqrt(v_w)
+        } else if (is.finite(sp$w_comp_sd) && sp$w_comp_sd > 0) {
+            sd_w <- sp$w_comp_sd
+        }
+        if (!is.finite(sd_w) || sd_w <= 0) {
+            sd_w <- if (is.finite(sp$w_sd_raw) && sp$w_sd_raw > 0) sp$w_sd_raw else 1.0
+        }
+        w_center <- if (!is.null(mean_lv_g) && (sp$w %in% names(mean_lv_g)) && is.finite(mean_lv_g[[sp$w]])) {
+            as.numeric(mean_lv_g[[sp$w]])
+        } else {
+            0.0
+        }
+    } else {
+        w_vec <- if (!is.null(df_g_fit) && (sp$w %in% names(df_g_fit))) {
+            suppressWarnings(as.numeric(df_g_fit[[sp$w]]))
+        } else {
+            numeric(0)
+        }
+        has_na_w <- length(w_vec) > 0L && anyNA(w_vec)
+
+        w_center <- NA_real_
+        if (has_na_w && !is.null(sampstat_g$mean) && (sp$w %in% names(sampstat_g$mean)) && is.finite(sampstat_g$mean[[sp$w]])) {
+            w_center <- as.numeric(sampstat_g$mean[[sp$w]])
+        } else if (length(w_vec) > 0L && any(is.finite(w_vec))) {
+            w_center <- mean(w_vec, na.rm = TRUE)
+        }
+        if (!is.finite(w_center)) w_center <- 0.0
+
+        sd_w <- NA_real_
+        if (has_na_w && !is.null(sampstat_g$cov) && is.matrix(sampstat_g$cov) && (sp$w %in% rownames(sampstat_g$cov))) {
+            vv <- as.numeric(sampstat_g$cov[sp$w, sp$w])
+            if (is.finite(vv) && vv > 0) sd_w <- sqrt(vv)
+        } else if (sum(is.finite(w_vec)) >= 2L) {
+            sd_w <- stats::sd(w_vec, na.rm = TRUE)
+        }
+        if (!is.finite(sd_w) || sd_w <= 0) {
+            sd_w <- if (is.finite(sp$w_sd_raw) && sp$w_sd_raw > 0) sp$w_sd_raw else 1.0
+        }
+    }
+
+    lvl_names <- if (isTRUE(has_group)) {
+        c("Group Low (-1 SD)", "Group Mean", "Group High (+1 SD)")
+    } else {
+        c("Low (-1 SD)", "Mean (0 SD)", "High (+1 SD)")
+    }
+    list(
+        w_vals = c(w_center - sd_w, w_center, w_center + sd_w),
+        lvl_names = lvl_names,
+        w_center = w_center,
+        sd_w = sd_w,
+        diff_label = "Diff (High − Low)",
+        is_binary = FALSE
+    )
+}
+
+#' Compute Simple Slopes (Bootstrap draws when available, otherwise Delta-method)
 #'
 #' @param fit Fitted lavaan object
 #' @param data data.frame returned by amos_prepare_moderation()
@@ -517,14 +756,18 @@ amos_get_cov_vcov <- function(V, free1, free2) {
 #' @param ci_level Numeric confidence level (default 95)
 #' @param group_var Optional grouping column name
 #' @param group_labels Optional character vector of group labels
-#' @return data.frame of simple slopes
+#' @param boot_ci_type Character: "perc", "bca.simple" (BC), or "norm"
+#' @param display_map Optional named list mapping internal aliases to display names
+#' @return data.frame of simple slopes (with se_method, boot_n, boot_ci_type attributes)
 amos_compute_simple_slopes <- function(
     fit,
     data,
     mod_specs,
     ci_level = 95,
     group_var = NULL,
-    group_labels = character(0)
+    group_labels = character(0),
+    boot_ci_type = "perc",
+    display_map = list()
 ) {
     empty_df <- data.frame(
         group = character(0), mod_index = integer(0), path_label = character(0),
@@ -541,13 +784,28 @@ amos_compute_simple_slopes <- function(
     if (is.null(pt) || nrow(pt) == 0L) return(empty_df)
     if (!("group" %in% names(pt))) pt$group <- 1L
 
+    disp_nm <- function(nm) {
+        s <- as.character(nm)[1L]
+        if (!is.null(display_map) && length(display_map) > 0L && !is.na(s) && (s %in% names(display_map))) {
+            return(as.character(display_map[[s]]))
+        }
+        s
+    }
+
+    boot_mat <- if (exists("amos_extract_boot_draws", mode = "function")) amos_extract_boot_draws(fit) else NULL
+    use_boot <- !is.null(boot_mat) && exists("amos_boot_ci", mode = "function")
+
     V <- amos_extract_vcov(fit)
     cov_lv_raw <- tryCatch(lavaan::lavInspect(fit, "cov.lv"), error = function(e) NULL)
+    mean_lv_raw <- tryCatch(lavaan::lavInspect(fit, "mean.lv"), error = function(e) NULL)
+    sampstat_raw <- tryCatch(lavaan::lavInspect(fit, "sampstat"), error = function(e) NULL)
 
-    z_crit <- stats::qnorm(1 - (1 - ci_level / 100) / 2)
+    ci_lvl_dec <- ci_level / 100
+    z_crit <- stats::qnorm(1 - (1 - ci_lvl_dec) / 2)
     has_group <- !is.null(group_var) && nzchar(as.character(group_var)) && (group_var %in% names(data))
     groups <- sort(unique(pt$group[pt$group > 0L]))
     if (length(groups) == 0L) groups <- 1L
+    n_groups <- length(groups)
 
     resolve_grp <- function(g_idx) {
         if (!has_group) return("")
@@ -555,22 +813,26 @@ amos_compute_simple_slopes <- function(
         paste0("Group ", g_idx)
     }
 
+    get_g_elem <- function(obj, g) {
+        if (is.null(obj)) return(NULL)
+        if (is.list(obj) && !is.matrix(obj) && !is.data.frame(obj)) {
+            # sampstat in single-group mode is a named list with $cov/$mean
+            if (all(c("cov") %in% names(obj)) && n_groups == 1L) return(obj)
+            if (g >= 1L && g <= length(obj)) return(obj[[g]])
+            return(NULL)
+        }
+        obj
+    }
+
     rows <- list()
     r_idx <- 0L
 
     for (g in groups) {
         g_lbl <- resolve_grp(g)
-        cmat <- if (is.list(cov_lv_raw)) {
-            if (g <= length(cov_lv_raw)) cov_lv_raw[[g]] else NULL
-        } else {
-            cov_lv_raw
-        }
-
-        if (has_group && nzchar(g_lbl)) {
-            df_g <- data[!is.na(data[[group_var]]) & as.character(data[[group_var]]) == g_lbl, , drop = FALSE]
-        } else {
-            df_g <- data
-        }
+        cmat <- get_g_elem(cov_lv_raw, g)
+        mean_lv_g <- get_g_elem(mean_lv_raw, g)
+        sampstat_g <- get_g_elem(sampstat_raw, g)
+        df_g_fit <- amos_get_group_fit_data(fit, data, g, n_groups, group_var, g_lbl)
 
         for (mi in seq_along(mod_specs)) {
             sp <- mod_specs[[mi]]
@@ -584,67 +846,67 @@ amos_compute_simple_slopes <- function(
             var_int <- pi_term$var
             cov_x_int <- amos_get_cov_vcov(V, px$free, pi_term$free)
 
-            int_se <- if (!is.na(var_int) && var_int >= 0) sqrt(var_int) else NA_real_
-            int_z <- if (!is.na(int_se) && int_se > 0) b_int / int_se else NA_real_
-            int_p <- if (!is.na(int_z)) 2 * stats::pnorm(-abs(int_z)) else NA_real_
-
-            # Determine probing values matching the exact scale used in interaction construction
-            if (isTRUE(sp$w_is_binary) && length(sp$w_levels) == 2L) {
-                w_vals <- if (isTRUE(sp$centered)) {
-                    c(-sp$w_mean_raw, 1.0 - sp$w_mean_raw)
-                } else {
-                    c(0.0, 1.0)
-                }
-                lvl_names <- c(
-                    paste0(sp$w_levels[1L], " (0)"),
-                    paste0(sp$w_levels[2L], " (1)")
-                )
+            if (use_boot) {
+                dx <- if (px$free > 0L && px$free <= ncol(boot_mat)) boot_mat[, px$free] else rep(b_x, nrow(boot_mat))
+                di <- if (pi_term$free > 0L && pi_term$free <= ncol(boot_mat)) boot_mat[, pi_term$free] else rep(b_int, nrow(boot_mat))
+                ib <- amos_boot_ci(di, b_int, level = ci_lvl_dec, boot_ci_type = boot_ci_type)
+                int_se <- ib$se
+                int_z <- ib$z
+                int_p <- ib$pvalue
             } else {
-                sd_w <- NA_real_
-                if (isTRUE(sp$w_is_lat) && isTRUE(sp$int_is_lat) && is.matrix(cmat) && (sp$w %in% rownames(cmat))) {
-                    v_w <- as.numeric(cmat[sp$w, sp$w])
-                    if (is.finite(v_w) && v_w > 0) sd_w <- sqrt(v_w)
-                } else if (isTRUE(sp$w_is_lat) && is.finite(sp$w_comp_sd) && sp$w_comp_sd > 0) {
-                    sd_w <- sp$w_comp_sd
-                } else if (sp$w %in% names(df_g)) {
-                    sd_w <- stats::sd(suppressWarnings(as.numeric(df_g[[sp$w]])), na.rm = TRUE)
-                }
-                if (!is.finite(sd_w) || sd_w <= 0) {
-                    sd_w <- if (is.finite(sp$w_sd_raw) && sp$w_sd_raw > 0) sp$w_sd_raw else 1.0
-                }
-                w_center <- if (isTRUE(sp$centered) || isTRUE(sp$w_is_lat)) {
-                    0.0
-                } else if (sp$w %in% names(df_g)) {
-                    mu_g <- mean(suppressWarnings(as.numeric(df_g[[sp$w]])), na.rm = TRUE)
-                    if (is.finite(mu_g)) mu_g else 0.0
-                } else {
-                    0.0
-                }
-                w_vals <- c(w_center - sd_w, w_center, w_center + sd_w)
-                lvl_names <- c("Low (-1 SD)", "Mean (0 SD)", "High (+1 SD)")
+                dx <- NULL
+                di <- NULL
+                int_se <- if (!is.na(var_int) && var_int >= 0) sqrt(var_int) else NA_real_
+                int_z <- if (!is.na(int_se) && int_se > 0) b_int / int_se else NA_real_
+                int_p <- if (!is.na(int_z)) 2 * stats::pnorm(-abs(int_z)) else NA_real_
             }
 
-            path_lbl <- paste0(sp$x, " → ", sp$y)
+            probes <- amos_resolve_w_probes(
+                sp = sp, fit = fit, data = data, g = g, df_g_fit = df_g_fit,
+                cmat = cmat, mean_lv_g = mean_lv_g, sampstat_g = sampstat_g, has_group = has_group
+            )
+            w_vals <- probes$w_vals
+            lvl_names <- probes$lvl_names
+            path_lbl <- paste0(disp_nm(sp$x), " → ", disp_nm(sp$y))
+            mod_lbl <- disp_nm(sp$w)
+
             for (k in seq_along(w_vals)) {
                 wv <- w_vals[k]
                 slope <- b_x + b_int * wv
-                se_sq <- if (!is.na(var_x) && !is.na(var_int) && !is.na(cov_x_int)) {
-                    var_x + (wv^2) * var_int + 2 * wv * cov_x_int
-                } else {
-                    NA_real_
-                }
-                se_val <- if (!is.na(se_sq)) sqrt(max(0, se_sq)) else NA_real_
-                z_val <- if (!is.na(se_val) && se_val > 0) slope / se_val else NA_real_
-                p_val <- if (!is.na(z_val)) 2 * stats::pnorm(-abs(z_val)) else NA_real_
-                ci_lo <- if (!is.na(se_val)) slope - z_crit * se_val else NA_real_
-                ci_hi <- if (!is.na(se_val)) slope + z_crit * se_val else NA_real_
 
-                verdict <- if (is.na(p_val)) {
-                    "Unavailable"
-                } else if (p_val < 0.05) {
-                    if (slope >= 0) "Significant (+)" else "Significant (-)"
+                if (use_boot) {
+                    sl_draws <- dx + di * wv
+                    sb <- amos_boot_ci(sl_draws, slope, level = ci_lvl_dec, boot_ci_type = boot_ci_type)
+                    se_val <- sb$se
+                    z_val <- sb$z
+                    p_val <- sb$pvalue
+                    ci_lo <- sb$ci_lower
+                    ci_hi <- sb$ci_upper
+                    verdict <- if (is.na(ci_lo) || is.na(ci_hi)) {
+                        "Unavailable"
+                    } else if (ci_lo > 0 || ci_hi < 0) {
+                        if (slope >= 0) "Significant (+)" else "Significant (-)"
+                    } else {
+                        "Not Significant"
+                    }
                 } else {
-                    "Not Significant"
+                    se_sq <- if (!is.na(var_x) && !is.na(var_int) && !is.na(cov_x_int)) {
+                        var_x + (wv^2) * var_int + 2 * wv * cov_x_int
+                    } else {
+                        NA_real_
+                    }
+                    se_val <- if (!is.na(se_sq)) sqrt(max(0, se_sq)) else NA_real_
+                    z_val <- if (!is.na(se_val) && se_val > 0) slope / se_val else NA_real_
+                    p_val <- if (!is.na(z_val)) 2 * stats::pnorm(-abs(z_val)) else NA_real_
+                    ci_lo <- if (!is.na(se_val)) slope - z_crit * se_val else NA_real_
+                    ci_hi <- if (!is.na(se_val)) slope + z_crit * se_val else NA_real_
+                    verdict <- if (is.na(p_val)) {
+                        "Unavailable"
+                    } else if (p_val < 0.05) {
+                        if (slope >= 0) "Significant (+)" else "Significant (-)"
+                    } else {
+                        "Not Significant"
+                    }
                 }
 
                 r_idx <- r_idx + 1L
@@ -652,7 +914,7 @@ amos_compute_simple_slopes <- function(
                     group = g_lbl,
                     mod_index = as.integer(mi),
                     path_label = path_lbl,
-                    moderator = sp$w,
+                    moderator = mod_lbl,
                     level = lvl_names[k],
                     w_val = wv,
                     slope = slope,
@@ -671,11 +933,19 @@ amos_compute_simple_slopes <- function(
         }
     }
 
-    if (length(rows) == 0L) return(empty_df)
-    do.call(rbind, rows)
+    res <- if (length(rows) == 0L) empty_df else do.call(rbind, rows)
+    attr(res, "se_method") <- if (use_boot) "bootstrap" else "delta"
+    attr(res, "boot_n") <- if (use_boot) nrow(boot_mat) else 0L
+    attr(res, "boot_ci_type") <- boot_ci_type
+    res
 }
 
-#' Compute Hayes (2015) Index of Moderated Mediation (IMM) for 1st- and 2nd-stage paths
+#' Compute Hayes (2015) IMM (1st/2nd stage) and Dual-Stage Model 58 conditional indirect effects
+#'
+#' Automatically switches to Bootstrap CIs using lavInspect(fit, "boot") draws when present.
+#' When the same moderator W moderates both X -> M and M -> Y, reports conditional indirect
+#' effects at Low/Mean/High (or binary levels) of W plus the High - Low difference instead of
+#' invalid linear IMMs.
 #'
 #' @param fit Fitted lavaan object
 #' @param mod_specs List of moderation metadata objects
@@ -683,7 +953,11 @@ amos_compute_simple_slopes <- function(
 #' @param ci_level Numeric confidence level (default 95)
 #' @param group_labels Optional character vector of group labels
 #' @param control_vars Optional character vector of control variable columns to ignore
-#' @param exclude_upstream Optional character vector of additional upstream variables (e.g. pure moderators W) to exclude from 2nd-stage IMM
+#' @param exclude_upstream Optional character vector of additional upstream variables (e.g. pure moderators W) to exclude
+#' @param data Optional data.frame passed to lavaan (used for exact analysis-sample W probing in Model 58)
+#' @param group_var Optional grouping column name
+#' @param boot_ci_type Character: "perc", "bca.simple" (BC), or "norm"
+#' @param display_map Optional named list mapping internal aliases to display names
 #' @return data.frame with group, stage, med_path, moderator, imm, se, z, pvalue, ci_lower, ci_upper, verdict
 amos_compute_modmed <- function(
     fit,
@@ -692,7 +966,11 @@ amos_compute_modmed <- function(
     ci_level = 95,
     group_labels = character(0),
     control_vars = character(0),
-    exclude_upstream = character(0)
+    exclude_upstream = character(0),
+    data = NULL,
+    group_var = NULL,
+    boot_ci_type = "perc",
+    display_map = list()
 ) {
     empty_df <- data.frame(
         group = character(0), stage = character(0), med_path = character(0),
@@ -709,11 +987,28 @@ amos_compute_modmed <- function(
     if (is.null(pt) || nrow(pt) == 0L) return(empty_df)
     if (!("group" %in% names(pt))) pt$group <- 1L
 
+    disp_nm <- function(nm) {
+        s <- as.character(nm)[1L]
+        if (!is.null(display_map) && length(display_map) > 0L && !is.na(s) && (s %in% names(display_map))) {
+            return(as.character(display_map[[s]]))
+        }
+        s
+    }
+
+    boot_mat <- if (exists("amos_extract_boot_draws", mode = "function")) amos_extract_boot_draws(fit) else NULL
+    use_boot <- !is.null(boot_mat) && exists("amos_boot_ci", mode = "function")
+
     V <- amos_extract_vcov(fit)
-    z_crit <- stats::qnorm(1 - (1 - ci_level / 100) / 2)
+    cov_lv_raw <- tryCatch(lavaan::lavInspect(fit, "cov.lv"), error = function(e) NULL)
+    mean_lv_raw <- tryCatch(lavaan::lavInspect(fit, "mean.lv"), error = function(e) NULL)
+    sampstat_raw <- tryCatch(lavaan::lavInspect(fit, "sampstat"), error = function(e) NULL)
+
+    ci_lvl_dec <- ci_level / 100
+    z_crit <- stats::qnorm(1 - (1 - ci_lvl_dec) / 2)
     groups <- sort(unique(pt$group[pt$group > 0L]))
     if (length(groups) == 0L) groups <- 1L
-    has_multi <- length(groups) > 1L || length(group_labels) > 1L
+    n_groups <- length(groups)
+    has_multi <- n_groups > 1L || length(group_labels) > 1L
 
     resolve_grp <- function(g_idx) {
         if (!has_multi) return("")
@@ -721,32 +1016,66 @@ amos_compute_modmed <- function(
         paste0("Group ", g_idx)
     }
 
+    get_g_elem <- function(obj, g) {
+        if (is.null(obj)) return(NULL)
+        if (is.list(obj) && !is.matrix(obj) && !is.data.frame(obj)) {
+            if (all(c("cov") %in% names(obj)) && n_groups == 1L) return(obj)
+            if (g >= 1L && g <= length(obj)) return(obj[[g]])
+            return(NULL)
+        }
+        obj
+    }
+
     # Ignore interaction terms when looking for upstream X0 or downstream Y2 mediators
     is_mod_term <- function(nm) grepl("^Mod_(.+_x_.+|int_[0-9]+)$", nm)
     all_exclude_up <- unique(c(as.character(control_vars), as.character(exclude_upstream)))
+
+    get_draws <- function(p_obj) {
+        if (p_obj$free > 0L && p_obj$free <= ncol(boot_mat)) {
+            boot_mat[, p_obj$free]
+        } else {
+            rep(p_obj$est, nrow(boot_mat))
+        }
+    }
 
     eval_imm <- function(g_lbl, stage_lbl, med_desc, mod_nm, p_a, p_b) {
         if (!isTRUE(p_a$found) || !isTRUE(p_b$found)) return(NULL)
         a <- p_a$est
         b <- p_b$est
         imm <- a * b
-        cov_ab <- amos_get_cov_vcov(V, p_a$free, p_b$free)
-        se_sq <- if (!is.na(p_a$var) && !is.na(p_b$var) && !is.na(cov_ab)) {
-            (b^2) * p_a$var + (a^2) * p_b$var + 2 * a * b * cov_ab
+        if (use_boot) {
+            bc <- amos_boot_ci(get_draws(p_a) * get_draws(p_b), imm, level = ci_lvl_dec, boot_ci_type = boot_ci_type)
+            se_val <- bc$se
+            z_val <- bc$z
+            p_val <- bc$pvalue
+            ci_lo <- bc$ci_lower
+            ci_hi <- bc$ci_upper
+            verdict <- if (is.na(ci_lo) || is.na(ci_hi)) {
+                "Unavailable"
+            } else if (ci_lo > 0 || ci_hi < 0) {
+                "Supported (CI ≠ 0)"
+            } else {
+                "Not Significant"
+            }
         } else {
-            NA_real_
-        }
-        se_val <- if (!is.na(se_sq)) sqrt(max(0, se_sq)) else NA_real_
-        z_val <- if (!is.na(se_val) && se_val > 0) imm / se_val else NA_real_
-        p_val <- if (!is.na(z_val)) 2 * stats::pnorm(-abs(z_val)) else NA_real_
-        ci_lo <- if (!is.na(se_val)) imm - z_crit * se_val else NA_real_
-        ci_hi <- if (!is.na(se_val)) imm + z_crit * se_val else NA_real_
-        verdict <- if (is.na(p_val)) {
-            "Unavailable"
-        } else if (p_val < 0.05) {
-            "Supported (p < .05)"
-        } else {
-            "Not Significant"
+            cov_ab <- amos_get_cov_vcov(V, p_a$free, p_b$free)
+            se_sq <- if (!is.na(p_a$var) && !is.na(p_b$var) && !is.na(cov_ab)) {
+                (b^2) * p_a$var + (a^2) * p_b$var + 2 * a * b * cov_ab
+            } else {
+                NA_real_
+            }
+            se_val <- if (!is.na(se_sq)) sqrt(max(0, se_sq)) else NA_real_
+            z_val <- if (!is.na(se_val) && se_val > 0) imm / se_val else NA_real_
+            p_val <- if (!is.na(z_val)) 2 * stats::pnorm(-abs(z_val)) else NA_real_
+            ci_lo <- if (!is.na(se_val)) imm - z_crit * se_val else NA_real_
+            ci_hi <- if (!is.na(se_val)) imm + z_crit * se_val else NA_real_
+            verdict <- if (is.na(p_val)) {
+                "Unavailable"
+            } else if (p_val < 0.05) {
+                "Supported (p < .05)"
+            } else {
+                "Not Significant"
+            }
         }
         data.frame(
             group = g_lbl, stage = stage_lbl, med_path = med_desc,
@@ -759,9 +1088,171 @@ amos_compute_modmed <- function(
     rows <- list()
     r_idx <- 0L
     seen_keys <- character(0)
+    dual_keys <- character(0)
 
     for (g in groups) {
         g_lbl <- resolve_grp(g)
+        cmat <- get_g_elem(cov_lv_raw, g)
+        mean_lv_g <- get_g_elem(mean_lv_raw, g)
+        sampstat_g <- get_g_elem(sampstat_raw, g)
+        df_g_fit <- amos_get_group_fit_data(fit, data, g, n_groups, group_var, g_lbl)
+
+        # Fix #5: Detect Dual-Stage Moderated Mediation (Hayes Model 58) where the same W
+        # moderates both 1st stage (X -> M) and 2nd stage (M -> Y).
+        for (i1 in seq_along(mod_specs)) {
+            sp1 <- mod_specs[[i1]]
+            for (i2 in seq_along(mod_specs)) {
+                if (i1 == i2) next
+                sp2 <- mod_specs[[i2]]
+                if (!identical(sp1$w, sp2$w) || !identical(sp1$y, sp2$x)) next
+                if (identical(sp1$x, sp2$y) || identical(sp1$x, sp1$w) || identical(sp2$y, sp1$w)) next
+                if (is_mod_term(sp1$x) || is_mod_term(sp2$y) || (sp1$x %in% all_exclude_up)) next
+
+                d_key <- paste(g, sp1$x, sp1$y, sp2$y, sp1$w, sep = "|||")
+                if (d_key %in% dual_keys) next
+                dual_keys <- c(dual_keys, d_key)
+
+                p_a1 <- amos_get_param_vcov(pt, V, sp1$y, "~", sp1$x, g)
+                p_a3 <- amos_get_param_vcov(pt, V, sp1$y, "~", sp1$int_name, g)
+                p_b1 <- amos_get_param_vcov(pt, V, sp2$y, "~", sp2$x, g)
+                p_b3 <- amos_get_param_vcov(pt, V, sp2$y, "~", sp2$int_name, g)
+                if (!isTRUE(p_a1$found) || !isTRUE(p_a3$found) || !isTRUE(p_b1$found) || !isTRUE(p_b3$found)) {
+                    next
+                }
+
+                probes <- amos_resolve_w_probes(
+                    sp = sp1, fit = fit, data = data, g = g, df_g_fit = df_g_fit,
+                    cmat = cmat, mean_lv_g = mean_lv_g, sampstat_g = sampstat_g, has_group = has_multi
+                )
+                w_vals <- probes$w_vals
+                lvl_names <- probes$lvl_names
+                med_desc <- paste0(disp_nm(sp1$x), " → ", disp_nm(sp1$y), " → ", disp_nm(sp2$y))
+                mod_desc <- disp_nm(sp1$w)
+
+                a1 <- p_a1$est; a3 <- p_a3$est; b1 <- p_b1$est; b3 <- p_b3$est
+                grad_fn <- function(wv) c(b1 + b3 * wv, wv * (b1 + b3 * wv), a1 + a3 * wv, wv * (a1 + a3 * wv))
+
+                # Build 4x4 parameter covariance submatrix for exact multivariate Delta SE
+                params4 <- list(p_a1, p_a3, p_b1, p_b3)
+                S4 <- matrix(0, nrow = 4L, ncol = 4L)
+                s4_ok <- TRUE
+                for (r_p in 1:4) {
+                    for (c_p in 1:4) {
+                        cv_val <- amos_get_cov_vcov(V, params4[[r_p]]$free, params4[[c_p]]$free)
+                        if (is.na(cv_val)) s4_ok <- FALSE else S4[r_p, c_p] <- cv_val
+                    }
+                }
+
+                if (use_boot) {
+                    da1 <- get_draws(p_a1); da3 <- get_draws(p_a3)
+                    db1 <- get_draws(p_b1); db3 <- get_draws(p_b3)
+                }
+
+                theta_draws_list <- vector("list", length(w_vals))
+                theta_ests <- numeric(length(w_vals))
+
+                for (k in seq_along(w_vals)) {
+                    wv <- w_vals[k]
+                    th <- (a1 + a3 * wv) * (b1 + b3 * wv)
+                    theta_ests[k] <- th
+                    if (use_boot) {
+                        th_d <- (da1 + da3 * wv) * (db1 + db3 * wv)
+                        theta_draws_list[[k]] <- th_d
+                        bc <- amos_boot_ci(th_d, th, level = ci_lvl_dec, boot_ci_type = boot_ci_type)
+                        se_val <- bc$se; z_val <- bc$z; p_val <- bc$pvalue
+                        ci_lo <- bc$ci_lower; ci_hi <- bc$ci_upper
+                        verdict <- if (is.na(ci_lo) || is.na(ci_hi)) {
+                            "Unavailable"
+                        } else if (ci_lo > 0 || ci_hi < 0) {
+                            if (th >= 0) "Significant (+)" else "Significant (-)"
+                        } else {
+                            "Not Significant"
+                        }
+                    } else {
+                        gv <- grad_fn(wv)
+                        se_sq <- if (s4_ok) as.numeric(t(gv) %*% S4 %*% gv) else NA_real_
+                        se_val <- if (!is.na(se_sq)) sqrt(max(0, se_sq)) else NA_real_
+                        z_val <- if (!is.na(se_val) && se_val > 0) th / se_val else NA_real_
+                        p_val <- if (!is.na(z_val)) 2 * stats::pnorm(-abs(z_val)) else NA_real_
+                        ci_lo <- if (!is.na(se_val)) th - z_crit * se_val else NA_real_
+                        ci_hi <- if (!is.na(se_val)) th + z_crit * se_val else NA_real_
+                        verdict <- if (is.na(p_val)) {
+                            "Unavailable"
+                        } else if (p_val < 0.05) {
+                            if (th >= 0) "Significant (+)" else "Significant (-)"
+                        } else {
+                            "Not Significant"
+                        }
+                    }
+                    r_idx <- r_idx + 1L
+                    rows[[r_idx]] <- data.frame(
+                        group = g_lbl,
+                        stage = paste0("Dual-Stage (", lvl_names[k], ")"),
+                        med_path = med_desc,
+                        moderator = mod_desc,
+                        imm = th,
+                        se = se_val,
+                        z = z_val,
+                        pvalue = p_val,
+                        ci_lower = ci_lo,
+                        ci_upper = ci_hi,
+                        verdict = verdict,
+                        stringsAsFactors = FALSE
+                    )
+                }
+
+                # High - Low (or 1 - 0) conditional indirect effect difference test
+                if (length(w_vals) >= 2L) {
+                    hi_i <- length(w_vals)
+                    lo_i <- 1L
+                    diff_est <- theta_ests[hi_i] - theta_ests[lo_i]
+                    if (use_boot) {
+                        diff_d <- theta_draws_list[[hi_i]] - theta_draws_list[[lo_i]]
+                        bc_d <- amos_boot_ci(diff_d, diff_est, level = ci_lvl_dec, boot_ci_type = boot_ci_type)
+                        se_val <- bc_d$se; z_val <- bc_d$z; p_val <- bc_d$pvalue
+                        ci_lo <- bc_d$ci_lower; ci_hi <- bc_d$ci_upper
+                        verdict <- if (is.na(ci_lo) || is.na(ci_hi)) {
+                            "Unavailable"
+                        } else if (ci_lo > 0 || ci_hi < 0) {
+                            "Moderated Mediation Supported"
+                        } else {
+                            "Not Significant"
+                        }
+                    } else {
+                        gd <- grad_fn(w_vals[hi_i]) - grad_fn(w_vals[lo_i])
+                        se_sq <- if (s4_ok) as.numeric(t(gd) %*% S4 %*% gd) else NA_real_
+                        se_val <- if (!is.na(se_sq)) sqrt(max(0, se_sq)) else NA_real_
+                        z_val <- if (!is.na(se_val) && se_val > 0) diff_est / se_val else NA_real_
+                        p_val <- if (!is.na(z_val)) 2 * stats::pnorm(-abs(z_val)) else NA_real_
+                        ci_lo <- if (!is.na(se_val)) diff_est - z_crit * se_val else NA_real_
+                        ci_hi <- if (!is.na(se_val)) diff_est + z_crit * se_val else NA_real_
+                        verdict <- if (is.na(p_val)) {
+                            "Unavailable"
+                        } else if (p_val < 0.05) {
+                            "Moderated Mediation Supported"
+                        } else {
+                            "Not Significant"
+                        }
+                    }
+                    r_idx <- r_idx + 1L
+                    rows[[r_idx]] <- data.frame(
+                        group = g_lbl,
+                        stage = paste0("Dual-Stage: ", probes$diff_label),
+                        med_path = med_desc,
+                        moderator = mod_desc,
+                        imm = diff_est,
+                        se = se_val,
+                        z = z_val,
+                        pvalue = p_val,
+                        ci_lower = ci_lo,
+                        ci_upper = ci_hi,
+                        verdict = verdict,
+                        stringsAsFactors = FALSE
+                    )
+                }
+            }
+        }
+
         for (sp in mod_specs) {
             # 1st-stage moderated mediation: X -> M (sp$y = M) moderated by W, followed by M -> Y2
             downstream <- unique(edges_df$to[
@@ -771,6 +1262,8 @@ amos_compute_modmed <- function(
                 !is_mod_term(edges_df$to)
             ])
             for (y2 in downstream) {
+                # Skip linear 1st-stage IMM when this exact quartet is dual-stage (Model 58)
+                if (paste(g, sp$x, sp$y, y2, sp$w, sep = "|||") %in% dual_keys) next
                 key <- paste("1st", g, sp$x, sp$y, y2, sp$w, sep = "|||")
                 if (key %in% seen_keys) next
                 seen_keys <- c(seen_keys, key)
@@ -778,8 +1271,8 @@ amos_compute_modmed <- function(
                 p_b <- amos_get_param_vcov(pt, V, y2, "~", sp$y, g)
                 row_df <- eval_imm(
                     g_lbl, "1st Stage",
-                    paste0(sp$x, " → ", sp$y, " → ", y2),
-                    sp$w, p_int, p_b
+                    paste0(disp_nm(sp$x), " → ", disp_nm(sp$y), " → ", disp_nm(y2)),
+                    disp_nm(sp$w), p_int, p_b
                 )
                 if (!is.null(row_df)) {
                     r_idx <- r_idx + 1L
@@ -796,6 +1289,8 @@ amos_compute_modmed <- function(
                 !(edges_df$from %in% all_exclude_up)
             ])
             for (x0 in upstream) {
+                # Skip linear 2nd-stage IMM when this exact quartet is dual-stage (Model 58)
+                if (paste(g, x0, sp$x, sp$y, sp$w, sep = "|||") %in% dual_keys) next
                 key <- paste("2nd", g, x0, sp$x, sp$y, sp$w, sep = "|||")
                 if (key %in% seen_keys) next
                 seen_keys <- c(seen_keys, key)
@@ -803,8 +1298,8 @@ amos_compute_modmed <- function(
                 p_int <- amos_get_param_vcov(pt, V, sp$y, "~", sp$int_name, g)
                 row_df <- eval_imm(
                     g_lbl, "2nd Stage",
-                    paste0(x0, " → ", sp$x, " → ", sp$y),
-                    sp$w, p_a, p_int
+                    paste0(disp_nm(x0), " → ", disp_nm(sp$x), " → ", disp_nm(sp$y)),
+                    disp_nm(sp$w), p_a, p_int
                 )
                 if (!is.null(row_df)) {
                     r_idx <- r_idx + 1L
@@ -814,13 +1309,116 @@ amos_compute_modmed <- function(
         }
     }
 
+    res <- if (length(rows) == 0L) empty_df else do.call(rbind, rows)
+    attr(res, "se_method") <- if (use_boot) "bootstrap" else "delta"
+    attr(res, "boot_n") <- if (use_boot) nrow(boot_mat) else 0L
+    attr(res, "boot_ci_type") <- boot_ci_type
+    attr(res, "has_dual_stage") <- length(dual_keys) > 0L
+    res
+}
+
+#' Compute Aiken & West / Wen et al. product-of-SDs standardized interaction beta
+#'
+#' Contrasts lavaan's std.all = B * SD(X*W) / SD(Y) against
+#' beta_std = B * SD(X) * SD(W) / SD(Y).
+#'
+#' @return data.frame(group, label, std_all, beta_aw)
+amos_compute_std_interaction <- function(
+    fit,
+    data,
+    mod_specs,
+    display_map = list(),
+    group_var = NULL,
+    group_labels = character(0)
+) {
+    empty_df <- data.frame(
+        group = character(0), label = character(0),
+        std_all = numeric(0), beta_aw = numeric(0),
+        stringsAsFactors = FALSE
+    )
+    if (is.null(mod_specs) || length(mod_specs) == 0L) return(empty_df)
+
+    pe <- tryCatch(lavaan::parameterEstimates(fit, standardized = TRUE), error = function(e) NULL)
+    if (is.null(pe) || nrow(pe) == 0L) return(empty_df)
+    if (!("group" %in% names(pe))) pe$group <- 1L
+
+    disp_nm <- function(nm) {
+        s <- as.character(nm)[1L]
+        if (!is.null(display_map) && length(display_map) > 0L && !is.na(s) && (s %in% names(display_map))) {
+            return(as.character(display_map[[s]]))
+        }
+        s
+    }
+
+    cov_lv_raw <- tryCatch(lavaan::lavInspect(fit, "cov.lv"), error = function(e) NULL)
+    cov_ov_raw <- tryCatch(lavaan::lavInspect(fit, "cov.ov"), error = function(e) NULL)
+    groups <- sort(unique(pe$group[pe$group > 0L]))
+    if (length(groups) == 0L) groups <- 1L
+    n_groups <- length(groups)
+    has_group <- !is.null(group_var) && nzchar(as.character(group_var)) && (group_var %in% names(data))
+
+    get_mat <- function(obj, g) {
+        if (is.null(obj)) return(NULL)
+        if (is.list(obj) && !is.matrix(obj)) {
+            if (g >= 1L && g <= length(obj)) return(obj[[g]])
+            return(NULL)
+        }
+        if (is.matrix(obj)) return(obj)
+        NULL
+    }
+    get_sd <- function(nm, cmat_lv, cmat_ov, df_g) {
+        if (is.matrix(cmat_lv) && (nm %in% rownames(cmat_lv))) {
+            vv <- as.numeric(cmat_lv[nm, nm])
+            if (is.finite(vv) && vv > 0) return(sqrt(vv))
+        }
+        if (is.matrix(cmat_ov) && (nm %in% rownames(cmat_ov))) {
+            vv <- as.numeric(cmat_ov[nm, nm])
+            if (is.finite(vv) && vv > 0) return(sqrt(vv))
+        }
+        if (!is.null(df_g) && (nm %in% names(df_g))) {
+            s <- stats::sd(suppressWarnings(as.numeric(df_g[[nm]])), na.rm = TRUE)
+            if (is.finite(s) && s > 0) return(s)
+        }
+        NA_real_
+    }
+
+    rows <- list()
+    r_idx <- 0L
+    for (g in groups) {
+        g_lbl <- if (!has_group) "" else if (g <= length(group_labels)) group_labels[g] else paste0("Group ", g)
+        cmat_lv <- get_mat(cov_lv_raw, g)
+        cmat_ov <- get_mat(cov_ov_raw, g)
+        df_g <- amos_get_group_fit_data(fit, data, g, n_groups, group_var, g_lbl)
+        for (sp in mod_specs) {
+            rr <- pe[pe$group == g & pe$op == "~" & pe$lhs == sp$y & pe$rhs == sp$int_name, , drop = FALSE]
+            if (nrow(rr) == 0L) next
+            b_int <- as.numeric(rr$est[1L])
+            std_a <- as.numeric(rr$std.all[1L])
+            sd_x <- get_sd(sp$x, cmat_lv, cmat_ov, df_g)
+            sd_w <- get_sd(sp$w, cmat_lv, cmat_ov, df_g)
+            sd_y <- get_sd(sp$y, cmat_lv, cmat_ov, df_g)
+            beta_aw <- if (all(is.finite(c(b_int, sd_x, sd_w, sd_y))) && sd_y > 0) {
+                b_int * sd_x * sd_w / sd_y
+            } else {
+                NA_real_
+            }
+            r_idx <- r_idx + 1L
+            rows[[r_idx]] <- data.frame(
+                group = g_lbl,
+                label = paste0(disp_nm(sp$x), " × ", disp_nm(sp$w), " → ", disp_nm(sp$y)),
+                std_all = std_a,
+                beta_aw = beta_aw,
+                stringsAsFactors = FALSE
+            )
+        }
+    }
     if (length(rows) == 0L) return(empty_df)
     do.call(rbind, rows)
 }
 
 #' Render pure-R `grid` Simple Slopes Interaction Plot
 #'
-#' @param state List(x, y, w, group_label, b_w, int_est, int_z, int_p, sd_x, slopes_df, centered, x_mean)
+#' @param state List(x, y, w, group_label, b_w, int_est, int_z, int_p, sd_x, slopes_df, centered, x_mean, se_method)
 amos_render_moderation_plot <- function(state) {
     grid::grid.newpage()
     grid::grid.rect(gp = grid::gpar(fill = "#FFFFFF", col = NA))
@@ -1030,8 +1628,13 @@ amos_render_moderation_plot <- function(state) {
 
     grid::popViewport()
 
+    se_note_lbl <- if (!is.null(state$se_method) && identical(state$se_method, "bootstrap")) {
+        "Bootstrap simple slopes"
+    } else {
+        "Delta-method simple slopes"
+    }
     grid::grid.text(
-        label = "* p < .05, ** p < .01, *** p < .001  |  n.s. = not significant (Delta-method simple slopes)",
+        label = paste0("* p < .05, ** p < .01, *** p < .001  |  n.s. = not significant (", se_note_lbl, ")"),
         x = grid::unit(0.96, "npc"), y = grid::unit(0.02, "npc"),
         just = c("right", "bottom"),
         gp = grid::gpar(col = "#64748B", fontsize = 7.4)

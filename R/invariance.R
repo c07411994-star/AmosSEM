@@ -27,7 +27,29 @@ amos_run_invariance <- function(
     ordered_arg = FALSE,
     has_latents = TRUE
 ) {
-    if (!isTRUE(has_latents) && isTRUE(has_regressions)) {
+    if (isTRUE(ordered_arg)) {
+        if (!isTRUE(has_latents) && isTRUE(has_regressions)) {
+            levels_spec <- list(
+                list(name = "1. Unconstrained",                                      equal = character(0)),
+                list(name = "2. Equal Regressions",                                  equal = c("regressions")),
+                list(name = "3. Equal Regressions + Thresholds",                     equal = c("regressions", "thresholds", "intercepts")),
+                list(name = "4. Equal Regressions + Thresholds + Residuals (Theta)", equal = c("regressions", "thresholds", "intercepts", "residuals"))
+            )
+        } else {
+            levels_spec <- list(
+                list(name = "1. Configural (Unconstrained)",         equal = character(0)),
+                list(name = "2. Metric (Equal Loadings)",            equal = c("loadings")),
+                list(name = "3. Scalar (Equal Loadings + Thresholds)", equal = c("loadings", "thresholds", "intercepts")),
+                list(name = "4. Strict (Equal Residuals, Theta)",    equal = c("loadings", "thresholds", "intercepts", "residuals"))
+            )
+            if (isTRUE(has_regressions)) {
+                levels_spec[[5L]] <- list(
+                    name = "5. Structural (Equal Regressions)",
+                    equal = c("loadings", "thresholds", "intercepts", "residuals", "regressions")
+                )
+            }
+        }
+    } else if (!isTRUE(has_latents) && isTRUE(has_regressions)) {
         levels_spec <- list(
             list(name = "1. Unconstrained",                           equal = character(0)),
             list(name = "2. Equal Regressions",                       equal = c("regressions")),
@@ -74,11 +96,12 @@ amos_run_invariance <- function(
             )
             if (isTRUE(ordered_arg)) {
                 args$ordered <- TRUE
+                args$parameterization <- "theta"
             }
             if (length(spec$equal) > 0L) {
                 args$group.equal <- spec$equal
             }
-            suppressWarnings(do.call(lavaan::sem, args))
+            suppressWarnings(do.call("sem", args, envir = asNamespace("lavaan")))
         }, error = function(e) NULL)
 
         fits[[i]] <- fit
@@ -110,44 +133,60 @@ amos_run_invariance <- function(
         d_rmsea <- NA_real_
         verdict <- "Baseline"
 
-        if (i > 1L && !is.null(fits[[i - 1L]]) && isTRUE(lavaan::lavInspect(fits[[i - 1L]], "converged"))) {
-            prev_row <- rows[[i - 1L]]
-            lrt <- tryCatch(
-                suppressWarnings(lavaan::lavTestLRT(fits[[i - 1L]], fit)),
-                error = function(e) NULL
-            )
-            if (!is.null(lrt) && nrow(lrt) >= 2L) {
-                d_chisq <- as.numeric(lrt[2L, "Chisq diff"])
-                d_df <- as.integer(round(as.numeric(lrt[2L, "Df diff"])))
-                d_pval <- as.numeric(lrt[2L, "Pr(>Chisq)"])
-            } else if (!is.na(chisq) && !is.na(prev_row$chisq)) {
-                d_chisq <- chisq - prev_row$chisq
-                d_df <- df_val - prev_row$df
-            }
+        if (i > 1L) {
+            if (is.null(fits[[i - 1L]]) || !isTRUE(lavaan::lavInspect(fits[[i - 1L]], "converged"))) {
+                verdict <- "Previous level did not converge"
+            } else {
+                prev_row <- rows[[i - 1L]]
+                lrt <- tryCatch(
+                    suppressWarnings(lavaan::lavTestLRT(fits[[i - 1L]], fit)),
+                    error = function(e) NULL
+                )
+                if (!is.null(lrt) && nrow(lrt) >= 2L) {
+                    d_chisq <- as.numeric(lrt[2L, "Chisq diff"])
+                    d_df <- as.integer(round(as.numeric(lrt[2L, "Df diff"])))
+                    d_pval <- as.numeric(lrt[2L, "Pr(>Chisq)"])
+                } else if (!is.na(chisq) && !is.na(prev_row$chisq)) {
+                    d_chisq <- chisq - prev_row$chisq
+                    d_df <- df_val - prev_row$df
+                }
 
-            if (!is.na(cfi) && !is.na(prev_row$cfi)) d_cfi <- cfi - prev_row$cfi
-            if (!is.na(rmsea) && !is.na(prev_row$rmsea)) d_rmsea <- rmsea - prev_row$rmsea
+                d_df_raw <- if (!is.na(df_val) && !is.na(prev_row$df)) {
+                    as.integer(df_val - prev_row$df)
+                } else {
+                    NA_integer_
+                }
+                if (is.na(d_df)) d_df <- d_df_raw
 
-            # Chen (2007) practical fit change criteria with NA-safe fallback
-            if (is.na(d_cfi) && is.na(d_rmsea)) {
-                if (!is.na(d_pval)) {
-                    verdict <- if (d_pval >= 0.05) {
-                        "Supported (Δχ² p ≥ .05)"
+                if (!is.na(cfi) && !is.na(prev_row$cfi)) d_cfi <- cfi - prev_row$cfi
+                if (!is.na(rmsea) && !is.na(prev_row$rmsea)) d_rmsea <- rmsea - prev_row$rmsea
+
+                # Strict nesting guard: never report "Supported" if df did not increase
+                if ((!is.na(d_df) && d_df < 0L) || (!is.na(d_df_raw) && d_df_raw < 0L)) {
+                    verdict <- "Invalid / Non-nested (Δdf < 0)"
+                } else if ((!is.na(d_df) && d_df == 0L) || (!is.na(d_df_raw) && d_df_raw == 0L)) {
+                    verdict <- "Equivalent / No added constraints (Δdf = 0)"
+                } else if (is.na(d_cfi) && is.na(d_rmsea)) {
+                    # Chen (2007) practical fit change criteria with NA-safe fallback
+                    if (!is.na(d_pval)) {
+                        verdict <- if (d_pval >= 0.05) {
+                            "Supported (Δχ² p ≥ .05)"
+                        } else {
+                            "Not Supported (Δχ² p < .05)"
+                        }
                     } else {
-                        "Not Supported (Δχ² p < .05)"
+                        verdict <- "Unavailable"
                     }
                 } else {
-                    verdict <- "Unavailable"
-                }
-            } else {
-                cfi_ok <- is.na(d_cfi) || (d_cfi >= -0.010)
-                rmsea_ok <- is.na(d_rmsea) || (d_rmsea <= 0.015)
-                if (cfi_ok && rmsea_ok) {
-                    verdict <- "Supported (ΔCFI ≥ -.010, ΔRMSEA ≤ .015)"
-                } else if (cfi_ok || rmsea_ok) {
-                    verdict <- "Partial / Borderline"
-                } else {
-                    verdict <- "Not Supported"
+                    cfi_ok <- is.na(d_cfi) || (d_cfi >= -0.010)
+                    rmsea_ok <- is.na(d_rmsea) || (d_rmsea <= 0.015)
+                    if (cfi_ok && rmsea_ok) {
+                        verdict <- "Supported (ΔCFI ≥ -.010, ΔRMSEA ≤ .015)"
+                    } else if (cfi_ok || rmsea_ok) {
+                        verdict <- "Partial / Borderline"
+                    } else {
+                        verdict <- "Not Supported"
+                    }
                 }
             }
         }

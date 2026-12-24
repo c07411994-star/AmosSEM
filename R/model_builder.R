@@ -17,6 +17,245 @@ amos_safe_var <- function(name) {
     paste0("`", gsub("`", "", nm, fixed = TRUE), "`")
 }
 
+#' Check whether a variable name is a valid bare lavaan/R identifier
+#' @param nm Character scalar
+#' @return Logical scalar
+amos_is_lavaan_id <- function(nm) {
+    s <- trimws(as.character(nm))
+    if (length(s) != 1L || is.na(s) || !nzchar(s)) return(FALSE)
+    reserved <- c(
+        "NA", "TRUE", "FALSE", "NULL", "Inf", "NaN",
+        "if", "else", "repeat", "while", "function", "for", "in", "next", "break",
+        "NA_integer_", "NA_real_", "NA_complex_", "NA_character_"
+    )
+    if (s %in% reserved) return(FALSE)
+    # Bare Unicode letters/digits/underscore/dot are accepted by lavaan natively
+    grepl("^[_.[:alpha:]][_.[:alnum:]]*$", s)
+}
+
+#' Build a collision-free bidirectional alias map for non-identifier variable names
+#' @param names_vec Character vector of all variable and factor names
+#' @return List(orig_to_alias, alias_to_orig, has_aliases)
+amos_build_alias_map <- function(names_vec) {
+    raw <- unique(trimws(as.character(names_vec)))
+    raw <- raw[!is.na(raw) & nzchar(raw)]
+    if (length(raw) == 0L) {
+        return(list(orig_to_alias = list(), alias_to_orig = list(), has_aliases = FALSE))
+    }
+
+    is_ok <- vapply(raw, amos_is_lavaan_id, logical(1))
+    used <- unique(raw[is_ok])
+    orig_to_alias <- list()
+    alias_to_orig <- list()
+    idx <- 0L
+
+    for (nm in raw[!is_ok]) {
+        idx <- idx + 1L
+        slug <- gsub("[^A-Za-z0-9_]+", "_", nm)
+        slug <- gsub("^_+|_+$", "", slug)
+        base <- if (nzchar(slug)) paste0("v_", slug) else paste0("v_var_", idx)
+        cand <- base
+        suffix <- 2L
+        while (cand %in% used) {
+            cand <- paste0(base, "_", suffix)
+            suffix <- suffix + 1L
+        }
+        used <- c(used, cand)
+        orig_to_alias[[nm]] <- cand
+        alias_to_orig[[cand]] <- nm
+    }
+
+    list(
+        orig_to_alias = orig_to_alias,
+        alias_to_orig = alias_to_orig,
+        has_aliases = length(alias_to_orig) > 0L
+    )
+}
+
+#' Apply an orig_to_alias mapping to a character vector
+#' @param vec Character vector
+#' @param orig_to_alias Named list mapping original names to internal aliases
+#' @return Character vector with mapped entries replaced
+amos_apply_alias_vec <- function(vec, orig_to_alias) {
+    if (is.null(vec) || length(vec) == 0L || length(orig_to_alias) == 0L) {
+        return(vec)
+    }
+    vapply(as.character(vec), function(x) {
+        tx <- trimws(x)
+        if (!is.na(tx) && nzchar(tx) && (tx %in% names(orig_to_alias))) {
+            as.character(orig_to_alias[[tx]])
+        } else {
+            x
+        }
+    }, character(1), USE.NAMES = FALSE)
+}
+
+#' Alias all non-identifier variable/factor names across model inputs for lavaan
+#'
+#' Handles names containing spaces, hyphens, parentheses, or leading digits
+#' (e.g., "BO total", "TI-6") without touching bare Unicode/CJK identifiers.
+#'
+#' @return List of aliased inputs plus alias_map
+amos_alias_model_inputs <- function(
+    df_raw,
+    factors = list(),
+    paths = list(),
+    covariances = list(),
+    mediations = list(),
+    moderations = list(),
+    control_vars = character(0),
+    group_var = "",
+    custom_syntax = "",
+    obs_vars = character(0)
+) {
+    extract_strs <- function(val) {
+        if (is.null(val)) return(character(0))
+        u <- unlist(val, use.names = FALSE)
+        if (length(u) == 0L) return(character(0))
+        s <- trimws(as.character(u))
+        s[!is.na(s) & nzchar(s)]
+    }
+
+    all_names <- c(names(df_raw), extract_strs(obs_vars), extract_strs(control_vars), extract_strs(group_var))
+    if (!is.null(factors) && length(factors) > 0L) {
+        for (f in factors) {
+            if (is.null(f)) next
+            all_names <- c(all_names, extract_strs(f$label), extract_strs(f$vars))
+        }
+    }
+    if (!is.null(paths) && length(paths) > 0L) {
+        for (p in paths) {
+            if (is.null(p)) next
+            all_names <- c(all_names, extract_strs(p$from), extract_strs(p$to))
+        }
+    }
+    if (!is.null(covariances) && length(covariances) > 0L) {
+        for (cv in covariances) {
+            if (is.null(cv)) next
+            all_names <- c(all_names, extract_strs(cv$var1), extract_strs(cv$var2))
+        }
+    }
+    if (!is.null(mediations) && length(mediations) > 0L) {
+        for (md in mediations) {
+            if (is.null(md)) next
+            all_names <- c(all_names, extract_strs(md$predictor), extract_strs(md$mediator), extract_strs(md$outcome))
+        }
+    }
+    if (!is.null(moderations) && length(moderations) > 0L) {
+        for (mo in moderations) {
+            if (is.null(mo)) next
+            all_names <- c(all_names, extract_strs(mo$predictor), extract_strs(mo$outcome), extract_strs(mo$moderator))
+        }
+    }
+
+    alias_map <- amos_build_alias_map(all_names)
+    o2a <- alias_map$orig_to_alias
+
+    if (!isTRUE(alias_map$has_aliases)) {
+        return(list(
+            df            = df_raw,
+            factors       = if (is.null(factors)) list() else factors,
+            paths         = if (is.null(paths)) list() else paths,
+            covariances   = if (is.null(covariances)) list() else covariances,
+            mediations    = if (is.null(mediations)) list() else mediations,
+            moderations   = if (is.null(moderations)) list() else moderations,
+            control_vars  = control_vars,
+            group_var     = group_var,
+            obs_vars      = obs_vars,
+            custom_syntax = if (is.null(custom_syntax)) "" else as.character(custom_syntax),
+            alias_map     = alias_map
+        ))
+    }
+
+    map_scalar <- function(val) {
+        if (is.null(val)) return(val)
+        s <- trimws(as.character(val)[1L])
+        if (!is.na(s) && nzchar(s) && (s %in% names(o2a))) as.character(o2a[[s]]) else val
+    }
+    map_term_val <- function(val) {
+        if (is.null(val)) return(val)
+        if (is.list(val)) {
+            lapply(val, function(el) {
+                if (is.character(el) || is.factor(el)) amos_apply_alias_vec(el, o2a) else el
+            })
+        } else {
+            amos_apply_alias_vec(val, o2a)
+        }
+    }
+
+    df_out <- df_raw
+    if (!is.null(df_out) && ncol(df_out) > 0L) {
+        names(df_out) <- amos_apply_alias_vec(names(df_out), o2a)
+    }
+
+    factors_out <- if (is.null(factors) || length(factors) == 0L) list() else lapply(factors, function(f) {
+        if (is.null(f)) return(f)
+        f$label <- map_scalar(f$label)
+        if (!is.null(f$vars)) f$vars <- amos_apply_alias_vec(f$vars, o2a)
+        f
+    })
+
+    paths_out <- if (is.null(paths) || length(paths) == 0L) list() else lapply(paths, function(p) {
+        if (is.null(p)) return(p)
+        p$from <- map_scalar(p$from)
+        p$to <- map_scalar(p$to)
+        p
+    })
+
+    covs_out <- if (is.null(covariances) || length(covariances) == 0L) list() else lapply(covariances, function(cv) {
+        if (is.null(cv)) return(cv)
+        cv$var1 <- map_scalar(cv$var1)
+        cv$var2 <- map_scalar(cv$var2)
+        cv
+    })
+
+    meds_out <- if (is.null(mediations) || length(mediations) == 0L) list() else lapply(mediations, function(md) {
+        if (is.null(md)) return(md)
+        md$predictor <- map_term_val(md$predictor)
+        md$mediator <- map_term_val(md$mediator)
+        md$outcome <- map_term_val(md$outcome)
+        md
+    })
+
+    mods_out <- if (is.null(moderations) || length(moderations) == 0L) list() else lapply(moderations, function(mo) {
+        if (is.null(mo)) return(mo)
+        mo$predictor <- map_term_val(mo$predictor)
+        mo$outcome <- map_term_val(mo$outcome)
+        mo$moderator <- map_term_val(mo$moderator)
+        mo
+    })
+
+    ctrl_out <- if (is.null(control_vars)) character(0) else amos_apply_alias_vec(control_vars, o2a)
+    gv_out <- if (!is.null(group_var) && nzchar(as.character(group_var))) map_scalar(group_var) else ""
+    obs_out <- if (is.null(obs_vars)) character(0) else amos_apply_alias_vec(obs_vars, o2a)
+
+    syn_out <- if (is.null(custom_syntax)) "" else as.character(custom_syntax)
+    if (nzchar(syn_out)) {
+        orig_keys <- names(o2a)
+        orig_keys <- orig_keys[order(nchar(orig_keys), decreasing = TRUE)]
+        for (ok in orig_keys) {
+            quoted <- paste0("`", ok, "`")
+            if (grepl(quoted, syn_out, fixed = TRUE)) {
+                syn_out <- gsub(quoted, as.character(o2a[[ok]]), syn_out, fixed = TRUE)
+            }
+        }
+    }
+
+    list(
+        df            = df_out,
+        factors       = factors_out,
+        paths         = paths_out,
+        covariances   = covs_out,
+        mediations    = meds_out,
+        moderations   = mods_out,
+        control_vars  = ctrl_out,
+        group_var     = gv_out,
+        obs_vars      = obs_out,
+        custom_syntax = syn_out,
+        alias_map     = alias_map
+    )
+}
+
 #' Sanitize a label for lavaan parameter naming
 #' @param lbl Character scalar
 #' @return Character scalar
@@ -88,6 +327,7 @@ amos_find_mediation_paths <- function(edges, max_depth = 5L, exclude_sources = c
 #' @param n_groups Integer, number of groups (1 for single-group)
 #' @param control_vars Character vector of control variable column names (excluded from auto mediation/labels)
 #' @param exclude_sources Character vector of additional source nodes to exclude from auto mediation (e.g., pure moderators W)
+#' @param display_map Named list mapping internal alias/synthetic names to display labels
 #' @return List with syntax, latents, edges, covs, indirect_meta, auto_parallel_covs, has_model
 amos_build_model <- function(
     factors = list(),
@@ -99,11 +339,19 @@ amos_build_model <- function(
     autoParallelCov = FALSE,
     n_groups = 1L,
     control_vars = character(0),
-    exclude_sources = character(0)
+    exclude_sources = character(0),
+    display_map = list()
 ) {
     lines <- character(0)
     latents <- list()
     all_exclude_sources <- unique(c(as.character(control_vars), as.character(exclude_sources)))
+    disp_nm <- function(x) {
+        s <- as.character(x)[1L]
+        if (!is.null(display_map) && length(display_map) > 0L && !is.na(s) && (s %in% names(display_map))) {
+            return(as.character(display_map[[s]]))
+        }
+        s
+    }
 
     # Local ASCII slug helper (avoids load-order dependency on controls.R)
     slug_ascii <- function(x) {
@@ -277,7 +525,7 @@ amos_build_model <- function(
                     if (!(ck %in% existing_cov_keys)) {
                         covariances[[length(covariances) + 1L]] <- list(var1 = m1, var2 = m2)
                         existing_cov_keys <- c(existing_cov_keys, ck)
-                        auto_parallel_covs <- c(auto_parallel_covs, paste0(m1, " ↔ ", m2))
+                        auto_parallel_covs <- c(auto_parallel_covs, paste0(disp_nm(m1), " ↔ ", disp_nm(m2)))
                     }
                 }
             }
@@ -346,6 +594,8 @@ amos_build_model <- function(
                 parts <- strsplit(pk, "|||", fixed = TRUE)[[1L]]
                 src <- parts[1L]
                 tgt <- parts[2L]
+                src_disp <- disp_nm(src)
+                tgt_disp <- disp_nm(tgt)
                 sub_meds <- Filter(function(m) m$source == src && m$target == tgt, med_paths)
 
                 # Direct path if exists
@@ -358,7 +608,7 @@ amos_build_model <- function(
                     indirect_meta <- rbind(indirect_meta, data.frame(
                         label = dir_name,
                         effectType = "Direct",
-                        pathDesc = paste0(src, " → ", tgt),
+                        pathDesc = paste0(src_disp, " → ", tgt_disp),
                         formula = direct_lbl,
                         source = src,
                         target = tgt,
@@ -379,10 +629,11 @@ amos_build_model <- function(
                     expr <- paste(m$labels, collapse = " * ")
                     def_lines <- c(def_lines, paste0(ind_name, " := ", expr))
                     ind_names <- c(ind_names, ind_name)
+                    node_disps <- vapply(m$nodes, disp_nm, character(1))
                     indirect_meta <- rbind(indirect_meta, data.frame(
                         label = ind_name,
                         effectType = "Specific Indirect",
-                        pathDesc = paste(m$nodes, collapse = " → "),
+                        pathDesc = paste(node_disps, collapse = " → "),
                         formula = expr,
                         source = src,
                         target = tgt,
@@ -398,7 +649,7 @@ amos_build_model <- function(
                     indirect_meta <- rbind(indirect_meta, data.frame(
                         label = tot_ind_name,
                         effectType = "Total Indirect",
-                        pathDesc = paste0(src, " → ", tgt, " (all indirect)"),
+                        pathDesc = paste0(src_disp, " → ", tgt_disp, " (all indirect)"),
                         formula = tot_ind_expr,
                         source = src,
                         target = tgt,
@@ -415,7 +666,7 @@ amos_build_model <- function(
                     indirect_meta <- rbind(indirect_meta, data.frame(
                         label = tot_name,
                         effectType = "Total",
-                        pathDesc = paste0(src, " → ", tgt, " (total)"),
+                        pathDesc = paste0(src_disp, " → ", tgt_disp, " (total)"),
                         formula = tot_expr,
                         source = src,
                         target = tgt,

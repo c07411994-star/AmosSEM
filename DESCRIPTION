@@ -1,8 +1,8 @@
 Package: AmosSEM
 Type: Package
 Title: AMOS-Style Structural Equation Modeling for jamovi
-Version: 1.4.3
-Date: 2026-12-23
+Version: 1.5.0
+Date: 2026-12-24
 Author: AmosSEM Contributors
 Maintainer: AmosSEM Contributors <amossem@example.com>
 Description: An AMOS-inspired Structural Equation Modeling (SEM) and
@@ -11,16 +11,19 @@ Description: An AMOS-inspired Structural Equation Modeling (SEM) and
     structural paths, one-step zero-jargon mediation (simple, parallel with
     automatic mediator disturbance covariances, and serial chains with 1-click
     bootstrap CIs and Zhao et al., 2010 classification), one-step zero-jargon
-    moderation (auto-centering, product indicators, binary moderators,
-    delta-method simple slopes, Hayes IMM moderated mediation, and interaction
+    moderation (analysis-sample centering, exogenous latent-observed
+    covariances, product indicators, binary moderators, Bootstrap and
+    Delta-method simple slopes, group-specific multi-group probing, Hayes IMM
+    and dual-stage Model 58 conditional indirect effects, and interaction
     plots), one-click control variables (auto dummy coding and exogenous latent
-    covariances), multi-core parallel bootstrap acceleration with reproducible
-    iseed and bounded in-memory model-fit caching, covariances,
+    covariances), internal aliasing for variable names with spaces or symbols,
+    multi-core parallel bootstrap acceleration with reproducible iseed and
+    bounded in-memory model-fit caching, covariances,
     CR/AVE/alpha/Fornell-Larcker/HTMT reliability and validity, AMOS-style
     univariate and Mardia multivariate normality, Mahalanobis d-squared outlier
-    diagnostics, local residual misfit, multi-group measurement and structural
-    invariance testing, modification indices, APA 7th draft summaries, and
-    pure-R AMOS-style path diagrams.
+    diagnostics, local residual misfit, multi-group measurement, structural,
+    and ordinal threshold invariance testing, modification indices, APA 7th
+    draft summaries, and pure-R AMOS-style path diagrams.
 License: GPL (>= 3)
 Encoding: UTF-8
 Imports:

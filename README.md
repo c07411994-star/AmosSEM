@@ -1,6 +1,27 @@
-# AmosSEM v1.4.3 — AMOS-Style Structural Equation Modeling for jamovi
+# AmosSEM v1.5.0 — AMOS-Style Structural Equation Modeling for jamovi
 
-**AmosSEM** 是一套專為 **jamovi** 設計、以 **R (`lavaan`)** 為核心的 **AMOS 風格結構方程模型（SEM / Path Analysis / CFA）模組**。借鏡 `pathj` 最順手的「拖拉式路徑建構＋**全自動多重中介辨識**」，並內建 **自動平行中介殘差共變（`M1 ↔ M2`）**、**無腦一步驟調節分析（One-Step Moderation `X → Y by W`）** 與 **一鍵控制變項（Control Variables / Covariates）**，同時以純 R + `lavaan` 實作完整信效度、常態／離群值診斷、多群組恆等性、**多核心 Bootstrap 平行加速與智慧結果快取**、**AMOS 風格路徑圖** 與 APA 7th 摘要草稿，無需安裝 `semPlot` 或 `semTools`。
+**AmosSEM** 是一套專為 **jamovi** 設計、以 **R (`lavaan`)** 為核心的 **AMOS 風格結構方程模型（SEM / Path Analysis / CFA）模組**。借鏡 `pathj` 最順手的「拖拉式路徑建構＋**全自動多重中介辨識**」，並內建 **自動平行中介殘差共變（`M1 ↔ M2`）**、**無腦一步驟調節分析（One-Step Moderation `X → Y by W`）** 與 **一鍵控制變項（Control Variables / Covariates）**，同時以純 R + `lavaan` 實作完整信效度、常態／離群值診斷、多群組恆等性（含次序資料 `thresholds` / `theta` 參數化）、**多核心 Bootstrap 平行加速與智慧結果快取**、**AMOS 風格路徑圖** 與 APA 7th 摘要草稿，無需安裝 `semPlot` 或 `semTools`。
+
+---
+
+## v1.5.0 全面統計與穩定性體檢修正（13 項核心改進）
+
+- **4 項關鍵統計設定錯誤修正**：
+  1. **潛在 X × 觀察 W 調節自動補齊共變**：外生潛在因素（含交互作用潛在項）自動與外生觀察調節項建立共變（保留 `fixed.x = TRUE`），避免誤將兩者相關設為 0 而扭曲 CFI 與路徑係數。
+  2. **次序資料（Ordinal / WLSMV）恆等性檢定修正**：改採 `parameterization = "theta"` 並於 Scalar 階層正確限制 `thresholds + intercepts`，同時加上嚴格嵌套防護（`Δdf ≤ 0` 絕不誤判為 `Supported`）。
+  3. **遺漏值分析樣本中心化**：先鎖定實際分析樣本（listwise `complete.cases`），再計算中心化平均數與標準差；並於簡單斜率中直接使用 `lavInspect(fit, "case.idx")` / `sampstat` 驗證實際平均。
+  4. **多群組簡單斜率各組真實平均**：不再將總平均標示為各組 `"Mean"`，改為分別於每一組自己的分析樣本平均數與 ±1 SD（`Group Low / Group Mean / Group High`）進行探測。
+- **6 項報告與推論方式強化**：
+  5. **雙階段調節中介（Hayes PROCESS Model 58）**：同一調節變項 `W` 同時調節 `X → M` 與 `M → Y` 時，改報低／中／高 `W`（或二元 0/1）之**條件間接效果與高低差異檢定**，取代不適用的線性 IMM。
+  6. **簡單斜率與 IMM 直接套用 Bootstrap 抽樣**：勾選 Bootstrap 時直接從 `lavInspect(fit, "boot")` 計算百分位／BC／常態信賴區間與 SE，免重跑模型；互動圖頁腳同步標示 Bootstrap／Delta-method。
+  7. **標準化 CI 版本透明化**：於 `lavaan >= 0.7` 主動傳入 `boot_ci_type` 確保 `Std. CI` 與未標準化方法一致，於 `lavaan < 0.7` 明確標註使用常態近似，並於摘要與表註顯示 `lavaan` 版本。
+  8. **交互作用標準化係數加註**：`regressionsTable` 註記 `std.all` 使用 `SD(X×W)/SD(Y)`，並同步計算列出教科書版乘積標準差公式 `β_std = B × SD(X) × SD(W) / SD(Y)`。
+  9. **`BCa` 正名為 `BC`**：`lavaan` 之 `bca.simple` 不含加速校正，介面顯示已更正為 **`Bias-Corrected (BC)`**（保留內部名稱 `bca.simple` 相容舊檔）。
+  10. **關閉置中（`W = 0`）提示**：於 `indirectTable` 與 `regressionsTable` 明確加註受調節路徑的條件主效果與間接效果係數是在 `W = 0`（原始尺度）或 `Mean(W)`（已置中）下估計。
+- **3 項穩定性與測試嚴謹度提升**：
+  11. **變項名稱含空格／連字號／符號自動別名**：例如 `"BO total"`、`"TI-6"`、`"PE (score)"` 內部自動轉為安全代號傳給 `lavaan`，所有表格、圖表、APA 摘要與註記自動還原顯示原名（純中文變項名維持原生支援）。
+  12. **強化測試套件防假通過**：Test 3／10d／11f 全面驗證收斂狀態、有限配適度與 `df` 嚴格遞增，並新增 **Test 14（14a–14j）** 涵蓋全部 13 項修正。
+  13. **修正 `lavaan 0.6-17` `do.call()` 相容性**：全數改用 `do.call("sem", args, envir = asNamespace("lavaan"))`（`amos_call_lavaan_sem()`），避免舊版 `match.call()` 序列化錯誤。
 
 ---
 

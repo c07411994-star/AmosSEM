@@ -433,7 +433,7 @@ items:
         type: text
 
   - name: modMedTable
-    title: Index of Moderated Mediation (Hayes, 2015)
+    title: Moderated Mediation (Hayes IMM & Conditional Indirect Effects)
     type: Table
     visible: (showSimpleSlopes)
     columns:
@@ -442,7 +442,7 @@ items:
         type: text
         visible: (groupVar)
       - name: stage
-        title: Stage
+        title: Stage / Level
         type: text
       - name: med_path
         title: Mediation Path
@@ -451,7 +451,7 @@ items:
         title: Moderator (W)
         type: text
       - name: imm
-        title: IMM
+        title: Estimate / IMM
         type: number
       - name: se
         title: S.E.

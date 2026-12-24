@@ -2,7 +2,7 @@
 name: amossem
 title: AMOS-Style SEM
 menuGroup: AmosSEM
-version: '1.4.3'
+version: '1.5.0'
 jas: '1.2'
 
 options:
@@ -323,7 +323,7 @@ options:
       - name: perc
         title: Percentile
       - name: bca.simple
-        title: Bias-Corrected (BCa)
+        title: Bias-Corrected (BC)
       - name: norm
         title: Normal Approx.
     default: perc

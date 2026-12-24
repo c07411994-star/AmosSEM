@@ -1,12 +1,12 @@
 ---
 title: AmosSEM
 name: AmosSEM
-version: 1.4.3
+version: 1.5.0
 jms: '1.0'
 authors:
   - AmosSEM Contributors
 maintainer: AmosSEM Contributors <amossem@example.com>
-date: '2026-12-23'
+date: '2026-12-24'
 type: R
 description: >-
   AMOS-style Structural Equation Modeling (SEM), Path Analysis, and
@@ -16,14 +16,17 @@ description: >-
   mediation (X → M → Y supporting simple, parallel with automatic M1 ~~ M2
   disturbance covariances, serial mediation, 1-click bootstrap CIs, and Zhao et
   al., 2010 classification), one-step zero-jargon moderation (X → Y moderated by
-  W with auto-centering, product indicators, binary moderators, delta-method
-  simple slopes, Hayes IMM moderated mediation, and interaction plots),
-  one-click control variables (auto dummy coding, target routing, and exogenous
-  latent covariances), multi-core parallel bootstrap acceleration with
-  reproducible iseed and smart in-memory model-fit caching,
-  CR/AVE/alpha/Fornell-Larcker/HTMT psychometrics, Mardia normality &
-  Mahalanobis outlier diagnostics, multi-group invariance testing (latent &
-  observed path), modification indices, APA 7th draft summary, and pure-R
+  W with analysis-sample auto-centering, exogenous latent-observed covariances,
+  product indicators, binary moderators, Bootstrap/Delta simple slopes,
+  group-specific multi-group probing, Hayes IMM & dual-stage Model 58
+  conditional indirect effects, and interaction plots), one-click control
+  variables (auto dummy coding, target routing, and exogenous latent
+  covariances), automatic aliasing for variable names with spaces/symbols,
+  multi-core parallel bootstrap acceleration with reproducible iseed and smart
+  in-memory model-fit caching, CR/AVE/alpha/Fornell-Larcker/HTMT psychometrics,
+  Mardia normality & Mahalanobis outlier diagnostics, multi-group invariance
+  testing (latent, observed path, and ordinal theta-parameterization threshold
+  invariance), modification indices, APA 7th draft summary, and pure-R
   AMOS-style path diagrams.
 analyses:
   - title: AMOS-Style SEM

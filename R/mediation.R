@@ -40,6 +40,7 @@ amos_extract_term_list <- function(val) {
 #' @param include_direct Logical: inject direct path X -> Y (default TRUE)
 #' @param covary_parallel Logical: add M_i ~~ M_j for parallel mediators (default TRUE)
 #' @param treat_ordered Logical: ordinal/WLSMV mode flag (default FALSE)
+#' @param orig_name_map Named list mapping internal aliases back to original display names
 #' @return List(data, paths, covariances, med_specs, focal_predictors, notes)
 amos_prepare_mediation <- function(
     data,
@@ -49,7 +50,8 @@ amos_prepare_mediation <- function(
     mediations = list(),
     include_direct = TRUE,
     covary_parallel = TRUE,
-    treat_ordered = FALSE
+    treat_ordered = FALSE,
+    orig_name_map = list()
 ) {
     df <- as.data.frame(data)
     paths_aug <- if (is.null(paths)) list() else paths
@@ -57,6 +59,13 @@ amos_prepare_mediation <- function(
     med_specs <- list()
     focal_predictors <- character(0)
     notes <- character(0)
+    disp_nm <- function(x) {
+        s <- as.character(x)[1L]
+        if (!is.null(orig_name_map) && length(orig_name_map) > 0L && !is.na(s) && (s %in% names(orig_name_map))) {
+            return(as.character(orig_name_map[[s]]))
+        }
+        s
+    }
 
     if (is.null(mediations) || length(mediations) == 0L) {
         return(list(
@@ -139,7 +148,7 @@ amos_prepare_mediation <- function(
         if (!(nm %in% names(df))) {
             return(list(
                 ok = FALSE,
-                note = paste0("Mediation skipped: ", role_label, " '", nm, "' was not found as a latent factor or data column.")
+                note = paste0("Mediation skipped: ", role_label, " '", disp_nm(nm), "' was not found as a latent factor or data column.")
             ))
         }
         cache_key <- paste0(role_label, "|||", nm)
@@ -154,7 +163,7 @@ amos_prepare_mediation <- function(
             if (length(lvls) < 2L) {
                 res <- list(
                     ok = FALSE,
-                    note = paste0("Mediation skipped: ", role_label, " '", nm, "' has fewer than 2 categories.")
+                    note = paste0("Mediation skipped: ", role_label, " '", disp_nm(nm), "' has fewer than 2 categories.")
                 )
                 coded_obs[[cache_key]] <<- res
                 return(res)
@@ -165,7 +174,7 @@ amos_prepare_mediation <- function(
                     res <- list(
                         ok = FALSE,
                         note = paste0(
-                            "Mediation skipped: Predictor '", nm, "' has ", length(lvls),
+                            "Mediation skipped: Predictor '", disp_nm(nm), "' has ", length(lvls),
                             " categories. Multicategorical mediation requires dummy-coded indicator predictors (Hayes & Preacher, 2014)."
                         )
                     )
@@ -176,13 +185,13 @@ amos_prepare_mediation <- function(
                 num_vals <- ifelse(is.na(raw), NA_real_, ifelse(as.character(raw) == lvls[2L], 1.0, 0.0))
                 sd_val <- stats::sd(num_vals, na.rm = TRUE)
                 if (!is.finite(sd_val) || sd_val <= 0) {
-                    res <- list(ok = FALSE, note = paste0("Mediation skipped: Predictor '", nm, "' has zero variance."))
+                    res <- list(ok = FALSE, note = paste0("Mediation skipped: Predictor '", disp_nm(nm), "' has zero variance."))
                     coded_obs[[cache_key]] <<- res
                     return(res)
                 }
                 df[[nm]] <<- num_vals
                 notes <<- c(notes, paste0(
-                    "Binary mediation predictor '", nm, "' auto-coded as 0 = ", lvls[1L], ", 1 = ", lvls[2L], "."
+                    "Binary mediation predictor '", disp_nm(nm), "' auto-coded as 0 = ", lvls[1L], ", 1 = ", lvls[2L], "."
                 ))
                 res <- list(ok = TRUE, is_latent = FALSE)
                 coded_obs[[cache_key]] <<- res
@@ -194,13 +203,13 @@ amos_prepare_mediation <- function(
                         num_vals <- ifelse(is.na(raw), NA_real_, ifelse(as.character(raw) == lvls[2L], 1.0, 0.0))
                         sd_val <- stats::sd(num_vals, na.rm = TRUE)
                         if (!is.finite(sd_val) || sd_val <= 0) {
-                            res <- list(ok = FALSE, note = paste0("Mediation skipped: ", role_label, " '", nm, "' has zero variance."))
+                            res <- list(ok = FALSE, note = paste0("Mediation skipped: ", role_label, " '", disp_nm(nm), "' has zero variance."))
                             coded_obs[[cache_key]] <<- res
                             return(res)
                         }
                         df[[nm]] <<- num_vals
                         notes <<- c(notes, paste0(
-                            "Binary mediation ", tolower(role_label), " '", nm, "' auto-coded as 0 = ", lvls[1L],
+                            "Binary mediation ", tolower(role_label), " '", disp_nm(nm), "' auto-coded as 0 = ", lvls[1L],
                             ", 1 = ", lvls[2L],
                             ". For binary outcomes/mediators, consider enabling 'Treat Ordinal Indicators as Ordered Categorical (WLSMV)' under Estimation."
                         ))
@@ -216,7 +225,7 @@ amos_prepare_mediation <- function(
                         res <- list(
                             ok = FALSE,
                             note = paste0(
-                                "Mediation skipped: ", role_label, " '", nm, "' has ", length(lvls),
+                                "Mediation skipped: ", role_label, " '", disp_nm(nm), "' has ", length(lvls),
                                 " unordered categories. Enable 'Treat Ordinal Indicators as Ordered Categorical (WLSMV)' if ordinal, or use a numeric variable."
                             )
                         )
@@ -241,7 +250,7 @@ amos_prepare_mediation <- function(
             if (!is.finite(sd_val) || sd_val <= 0) {
                 res <- list(
                     ok = FALSE,
-                    note = paste0("Mediation skipped: ", role_label, " '", nm, "' has zero variance.")
+                    note = paste0("Mediation skipped: ", role_label, " '", disp_nm(nm), "' has zero variance.")
                 )
                 coded_obs[[cache_key]] <<- res
                 return(res)
@@ -264,13 +273,13 @@ amos_prepare_mediation <- function(
 
         if (length(x_vec) > 1L) {
             notes <- c(notes, paste0(
-                "Mediation row ", i, " received multiple predictors; using '", x_vec[1L],
+                "Mediation row ", i, " received multiple predictors; using '", disp_nm(x_vec[1L]),
                 "'. Add separate rows for additional predictors."
             ))
         }
         if (length(y_vec) > 1L) {
             notes <- c(notes, paste0(
-                "Mediation row ", i, " received multiple outcomes; using '", y_vec[1L],
+                "Mediation row ", i, " received multiple outcomes; using '", disp_nm(y_vec[1L]),
                 "'. Add separate rows for additional outcomes."
             ))
         }
@@ -280,7 +289,7 @@ amos_prepare_mediation <- function(
 
         if (identical(x, y)) {
             notes <- c(notes, paste0(
-                "Skipped invalid mediation (", x, " → ", paste(m_vec, collapse = ", "), " → ", y,
+                "Skipped invalid mediation (", disp_nm(x), " → ", paste(vapply(m_vec, disp_nm, character(1)), collapse = ", "), " → ", disp_nm(y),
                 "): Predictor (X) and Outcome (Y) must be distinct."
             ))
             next
@@ -290,8 +299,8 @@ amos_prepare_mediation <- function(
         overlap_ms <- m_vec[m_vec %in% c(x, y)]
         if (length(overlap_ms) > 0L) {
             notes <- c(notes, paste0(
-                "Removed mediator(s) identical to X or Y in mediation (", x, " → ", y, "): ",
-                paste(overlap_ms, collapse = ", "), "."
+                "Removed mediator(s) identical to X or Y in mediation (", disp_nm(x), " → ", disp_nm(y), "): ",
+                paste(vapply(overlap_ms, disp_nm, character(1)), collapse = ", "), "."
             ))
         }
         m_vec <- setdiff(m_vec, c(x, y))
@@ -355,14 +364,14 @@ amos_prepare_mediation <- function(
                                     (paste0(m2, "->", m1) %in% existing_path_keys)
                     if (!has_directed) {
                         if (add_cov_unique(m1, m2)) {
-                            added_pairs <- c(added_pairs, paste0(m1, " ↔ ", m2))
+                            added_pairs <- c(added_pairs, paste0(disp_nm(m1), " ↔ ", disp_nm(m2)))
                         }
                     }
                 }
             }
             if (length(added_pairs) > 0L) {
                 notes <- c(notes, paste0(
-                    "Parallel mediation (", sp$x, " → {", paste(ms, collapse = ", "), "} → ", sp$y,
+                    "Parallel mediation (", disp_nm(sp$x), " → {", paste(vapply(ms, disp_nm, character(1)), collapse = ", "), "} → ", disp_nm(sp$y),
                     "): auto-added mediator disturbance covariance(s) ",
                     paste(added_pairs, collapse = ", "),
                     " (Preacher & Hayes, 2008; PROCESS Model 4)."

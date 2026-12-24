@@ -53,6 +53,7 @@ amos_ascii_slug <- function(x) {
 #' @param group_var Optional grouping variable name (excluded from controls)
 #' @param treat_ordered Logical: ordinal/WLSMV mode flag
 #' @param exclude_vars Optional character vector of variables used in mediation/moderation to skip
+#' @param orig_name_map Named list mapping internal aliases back to original display names
 #' @return List(data, paths, covariances, ctrl_cols, ctrl_orig, ctrl_targets, ctrl_display_map, notes)
 amos_prepare_controls <- function(
     data,
@@ -64,7 +65,8 @@ amos_prepare_controls <- function(
     covary_exog = TRUE,
     group_var = NULL,
     treat_ordered = FALSE,
-    exclude_vars = character(0)
+    exclude_vars = character(0),
+    orig_name_map = list()
 ) {
     df <- as.data.frame(data)
     paths_aug <- if (is.null(paths)) list() else paths
@@ -74,6 +76,13 @@ amos_prepare_controls <- function(
     ctrl_targets <- character(0)
     ctrl_display_map <- list()
     notes <- character(0)
+    disp_nm <- function(x) {
+        s <- as.character(x)[1L]
+        if (!is.null(orig_name_map) && length(orig_name_map) > 0L && !is.na(s) && (s %in% names(orig_name_map))) {
+            return(as.character(orig_name_map[[s]]))
+        }
+        s
+    }
 
     cv_vec <- if (is.null(control_vars)) character(0) else unlist(control_vars, use.names = FALSE)
     cv_vec <- unique(trimws(as.character(cv_vec)))
@@ -144,7 +153,7 @@ amos_prepare_controls <- function(
 
     if (length(endo_all) == 0L) {
         notes <- c(notes, paste0(
-            "Control variable(s) specified (", paste(cv_vec, collapse = ", "),
+            "Control variable(s) specified (", paste(vapply(cv_vec, disp_nm, character(1)), collapse = ", "),
             "), but no structural paths exist yet. Add at least one Structural Path (X → Y) to apply control variables."
         ))
         return(list(
@@ -190,28 +199,29 @@ amos_prepare_controls <- function(
 
     for (vi in seq_along(cv_vec)) {
         v <- cv_vec[vi]
+        v_disp <- disp_nm(v)
         if (!(v %in% names(df))) {
-            notes <- c(notes, paste0("Control variable '", v, "' was not found in the dataset; skipped."))
+            notes <- c(notes, paste0("Control variable '", v_disp, "' was not found in the dataset; skipped."))
             next
         }
         if (nzchar(gv_clean) && identical(v, gv_clean)) {
-            notes <- c(notes, paste0("Control variable '", v, "' matches the Grouping Variable; skipped to avoid collinearity."))
+            notes <- c(notes, paste0("Control variable '", v_disp, "' matches the Grouping Variable; skipped to avoid collinearity."))
             next
         }
         if (v %in% indicator_set) {
-            notes <- c(notes, paste0("Control variable '", v, "' is already used as a latent factor indicator; skipped."))
+            notes <- c(notes, paste0("Control variable '", v_disp, "' is already used as a latent factor indicator; skipped."))
             next
         }
         if (v %in% endo_all) {
-            notes <- c(notes, paste0("Control variable '", v, "' is already an endogenous outcome in the structural model; skipped."))
+            notes <- c(notes, paste0("Control variable '", v_disp, "' is already an endogenous outcome in the structural model; skipped."))
             next
         }
         if (v %in% focal_froms) {
-            notes <- c(notes, paste0("Control variable '", v, "' is already a focal predictor or moderator in the structural model; skipped to avoid collinearity."))
+            notes <- c(notes, paste0("Control variable '", v_disp, "' is already a focal predictor or moderator in the structural model; skipped to avoid collinearity."))
             next
         }
         if (v %in% excl_clean) {
-            notes <- c(notes, paste0("Control variable '", v, "' is already used in a mediation or moderation specification; skipped to avoid collinearity."))
+            notes <- c(notes, paste0("Control variable '", v_disp, "' is already used in a mediation or moderation specification; skipped to avoid collinearity."))
             next
         }
 
@@ -223,12 +233,12 @@ amos_prepare_controls <- function(
                 sort(unique(as.character(raw[!is.na(raw)])))
             }
             if (length(lvls) < 2L) {
-                notes <- c(notes, paste0("Control variable '", v, "' has fewer than 2 categories; skipped."))
+                notes <- c(notes, paste0("Control variable '", v_disp, "' has fewer than 2 categories; skipped."))
                 next
             }
             if (length(lvls) > 10L) {
                 notes <- c(notes, paste0(
-                    "Control variable '", v, "' has ", length(lvls),
+                    "Control variable '", v_disp, "' has ", length(lvls),
                     " categories (> 10). Skipping to prevent over-parameterizing the SEM model."
                 ))
                 next
@@ -253,19 +263,19 @@ amos_prepare_controls <- function(
                 }
                 df[[d_col]] <- d_vals
                 ctrl_cols <- c(ctrl_cols, d_col)
-                disp_lbl <- paste0(v, " (", lvl, " vs ", ref_lvl, ")")
+                disp_lbl <- paste0(v_disp, " (", lvl, " vs ", ref_lvl, ")")
                 ctrl_display_map[[d_col]] <- disp_lbl
                 created_disp <- c(created_disp, disp_lbl)
                 added_any <- TRUE
             }
             if (added_any) {
-                ctrl_orig <- c(ctrl_orig, v)
+                ctrl_orig <- c(ctrl_orig, v_disp)
                 notes <- c(notes, paste0(
-                    "Categorical control '", v, "' auto dummy-coded (ref: ", ref_lvl, "): ",
+                    "Categorical control '", v_disp, "' auto dummy-coded (ref: ", ref_lvl, "): ",
                     paste(created_disp, collapse = ", "), "."
                 ))
             } else {
-                notes <- c(notes, paste0("Control variable '", v, "' had zero-variance dummy codes; skipped."))
+                notes <- c(notes, paste0("Control variable '", v_disp, "' had zero-variance dummy codes; skipped."))
             }
         } else {
             num_vals <- if (requireNamespace("jmvcore", quietly = TRUE)) {
@@ -275,13 +285,13 @@ amos_prepare_controls <- function(
             }
             sd_val <- stats::sd(num_vals, na.rm = TRUE)
             if (!is.finite(sd_val) || sd_val <= 0) {
-                notes <- c(notes, paste0("Control variable '", v, "' has zero variance; skipped."))
+                notes <- c(notes, paste0("Control variable '", v_disp, "' has zero variance; skipped."))
                 next
             }
             df[[v]] <- num_vals
             ctrl_cols <- c(ctrl_cols, v)
-            ctrl_orig <- c(ctrl_orig, v)
-            ctrl_display_map[[v]] <- v
+            ctrl_orig <- c(ctrl_orig, v_disp)
+            ctrl_display_map[[v]] <- v_disp
         }
     }
 

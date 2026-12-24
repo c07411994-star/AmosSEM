@@ -133,3 +133,208 @@ amos_fit_cache_set <- function(key_obj, payload, max_entries = 2L) {
     .amos_fit_cache$entries <- entries
     invisible(TRUE)
 }
+
+#' Safely invoke lavaan::sem via string name inside lavaan namespace
+#'
+#' Avoids match.call() serialization failures when a function closure
+#' (lavaan::sem) is passed directly to do.call() on lavaan 0.6-12 to 0.6-17.
+#'
+#' @param args Named list of arguments for lavaan::sem
+#' @return Fitted lavaan object
+amos_call_lavaan_sem <- function(args) {
+    do.call("sem", args, envir = asNamespace("lavaan"))
+}
+
+#' Extract valid bootstrap coefficient draws matrix from a fitted lavaan object
+#'
+#' @param fit Fitted lavaan object
+#' @return Numeric matrix (R x nfree) with failed/non-finite rows removed, or NULL
+amos_extract_boot_draws <- function(fit) {
+    bmat <- tryCatch(lavaan::lavInspect(fit, "boot"), error = function(e) NULL)
+    if (is.null(bmat) || !is.matrix(bmat) || nrow(bmat) < 2L) {
+        return(NULL)
+    }
+    err_idx <- attr(bmat, "error.idx")
+    if (!is.null(err_idx) && length(err_idx) > 0L) {
+        err_idx <- suppressWarnings(as.integer(err_idx))
+        err_idx <- err_idx[!is.na(err_idx) & err_idx >= 1L & err_idx <= nrow(bmat)]
+        if (length(err_idx) > 0L) {
+            bmat <- bmat[-err_idx, , drop = FALSE]
+        }
+    }
+    if (nrow(bmat) < 2L) {
+        return(NULL)
+    }
+    keep_rows <- apply(bmat, 1L, function(r) any(is.finite(r)))
+    bmat <- bmat[keep_rows, , drop = FALSE]
+    if (nrow(bmat) < 2L) {
+        return(NULL)
+    }
+    bmat
+}
+
+#' Normal-quantile interpolation matching lavaan bootstrap CI convention
+#'
+#' @param t_vec Numeric vector of bootstrap draws
+#' @param probs Numeric vector of target probabilities in [0, 1]
+#' @return Numeric vector of interpolated quantiles matching length(probs)
+amos_boot_norm_inter <- function(t_vec, probs) {
+    t_fin <- sort(as.numeric(t_vec[is.finite(t_vec)]))
+    r_n <- length(t_fin)
+    if (r_n == 0L) return(rep(NA_real_, length(probs)))
+    if (r_n == 1L) return(rep(t_fin[1L], length(probs)))
+
+    out <- numeric(length(probs))
+    for (i in seq_along(probs)) {
+        p <- probs[i]
+        if (!is.finite(p)) {
+            out[i] <- NA_real_
+        } else if (p <= 0) {
+            out[i] <- t_fin[1L]
+        } else if (p >= 1) {
+            out[i] <- t_fin[r_n]
+        } else {
+            rk <- (r_n + 1) * p
+            if (rk <= 1) {
+                out[i] <- t_fin[1L]
+            } else if (rk >= r_n) {
+                out[i] <- t_fin[r_n]
+            } else {
+                k <- as.integer(floor(rk))
+                if (k < 1L) k <- 1L
+                if (k >= r_n) k <- r_n - 1L
+                temp1 <- stats::qnorm(p)
+                temp2 <- stats::qnorm(k / (r_n + 1))
+                temp3 <- stats::qnorm((k + 1) / (r_n + 1))
+                tk <- t_fin[k]
+                tk1 <- t_fin[k + 1L]
+                if (!is.finite(temp1) || !is.finite(temp2) || !is.finite(temp3) || abs(temp3 - temp2) < 1e-12) {
+                    out[i] <- tk + (rk - k) * (tk1 - tk)
+                } else {
+                    out[i] <- tk + (temp1 - temp2) / (temp3 - temp2) * (tk1 - tk)
+                }
+            }
+        }
+    }
+    out
+}
+
+#' Compute bootstrap SE, z, p, and CI (perc, BC, or norm) from bootstrap draws
+#'
+#' @param draws Numeric vector of bootstrap realizations for one quantity
+#' @param est Numeric point estimate
+#' @param level Numeric confidence level in (0, 1) (default 0.95)
+#' @param boot_ci_type Character: "perc", "bca.simple" (BC), or "norm"
+#' @return List(se, z, pvalue, ci_lower, ci_upper, n_boot)
+amos_boot_ci <- function(draws, est, level = 0.95, boot_ci_type = "perc") {
+    d <- as.numeric(draws[is.finite(draws)])
+    n_b <- length(d)
+    if (n_b < 2L || !is.finite(est)) {
+        return(list(
+            se = NA_real_, z = NA_real_, pvalue = NA_real_,
+            ci_lower = NA_real_, ci_upper = NA_real_, n_boot = n_b
+        ))
+    }
+
+    se_val <- stats::sd(d) * sqrt((n_b - 1) / n_b)
+    z_val <- if (is.finite(se_val) && se_val > 0) est / se_val else NA_real_
+    p_val <- if (is.finite(z_val)) 2 * stats::pnorm(-abs(z_val)) else NA_real_
+    alpha <- (1 - level) / 2
+    probs <- c(alpha, 1 - alpha)
+
+    if (!is.finite(stats::var(d)) || stats::var(d) == 0) {
+        ci <- c(est, est)
+    } else if (identical(boot_ci_type, "bca.simple")) {
+        p_less <- sum(d < est) / n_b
+        if (p_less <= 0) {
+            adj_p <- c(0, 0)
+        } else if (p_less >= 1) {
+            adj_p <- c(1, 1)
+        } else {
+            z0 <- stats::qnorm(p_less)
+            adj_p <- stats::pnorm(2 * z0 + stats::qnorm(probs))
+        }
+        ci <- amos_boot_norm_inter(d, adj_p)
+    } else if (identical(boot_ci_type, "norm")) {
+        bias <- mean(d) - est
+        z_crit <- stats::qnorm(1 - alpha)
+        ci <- c((est - bias) - z_crit * se_val, (est - bias) + z_crit * se_val)
+    } else {
+        ci <- amos_boot_norm_inter(d, probs)
+    }
+
+    list(
+        se = se_val,
+        z = z_val,
+        pvalue = p_val,
+        ci_lower = ci[1L],
+        ci_upper = ci[2L],
+        n_boot = n_b
+    )
+}
+
+#' Format human-readable label for lavaan boot.ci.type
+#'
+#' @param boot_ci_type Character: "perc", "bca.simple", or "norm"
+#' @return Character scalar label
+amos_format_boot_ci_label <- function(boot_ci_type) {
+    switch(
+        as.character(boot_ci_type)[1L],
+        bca.simple = "BC (bias-corrected)",
+        perc       = "percentile",
+        norm       = "normal",
+        as.character(boot_ci_type)[1L]
+    )
+}
+
+#' Extract standardizedSolution with lavaan-version-aware bootstrap CI handling
+#'
+#' On lavaan >= 0.7, explicitly passes boot_ci_type / boot.ci.type so Std. CIs
+#' match the unstandardized CI method. On lavaan < 0.7, documents clearly that
+#' Std. CIs use symmetric Delta-method normal approximation.
+#'
+#' @param fit Fitted lavaan object
+#' @param level Numeric confidence level in (0, 1)
+#' @param se_opt Character SE option (e.g. "bootstrap", "default")
+#' @param boot_ci_type Character: "perc", "bca.simple", or "norm"
+#' @return List(std_sol, method_label, lavaan_version, is_boot_std)
+amos_extract_std_solution <- function(fit, level = 0.95, se_opt = "default", boot_ci_type = "perc") {
+    lav_ver <- tryCatch(as.character(utils::packageVersion("lavaan")), error = function(e) "unknown")
+    ss_formals <- tryCatch(names(formals(lavaan::standardizedSolution)), error = function(e) character(0))
+
+    ss_args <- list(object = fit, ci = TRUE, level = level)
+    is_boot_std <- FALSE
+
+    if (identical(se_opt, "bootstrap")) {
+        if ("boot_ci_type" %in% ss_formals) {
+            ss_args$boot_ci_type <- boot_ci_type
+            method_lbl <- paste0("Bootstrap ", amos_format_boot_ci_label(boot_ci_type), " (lavaan ", lav_ver, ")")
+            is_boot_std <- TRUE
+        } else if ("boot.ci.type" %in% ss_formals) {
+            ss_args$boot.ci.type <- boot_ci_type
+            method_lbl <- paste0("Bootstrap ", amos_format_boot_ci_label(boot_ci_type), " (lavaan ", lav_ver, ")")
+            is_boot_std <- TRUE
+        } else {
+            method_lbl <- paste0(
+                "Delta-method normal approx. (lavaan ", lav_ver,
+                "; bootstrap Std. CIs require lavaan >= 0.7)"
+            )
+            is_boot_std <- FALSE
+        }
+    } else {
+        method_lbl <- paste0("Delta-method (lavaan ", lav_ver, ")")
+    }
+
+    std_sol <- tryCatch(
+        suppressWarnings(do.call("standardizedSolution", ss_args, envir = asNamespace("lavaan"))),
+        error = function(e) NULL
+    )
+
+    list(
+        std_sol = std_sol,
+        method_label = method_lbl,
+        lavaan_version = lav_ver,
+        is_boot_std = is_boot_std
+    )
+}
+
