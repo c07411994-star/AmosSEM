@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM v1.4.2: Comprehensive Verification Test Suite (run with R + lavaan)
+# AmosSEM v1.4.3: Comprehensive Verification Test Suite (run with R + lavaan)
 # Tests:
 #   1. Model syntax builder + automatic mediation + 2nd-order CFA syntax
 #   2. Full SEM + Mediation + Standardized CIs + Zhao et al. (2010) classification
@@ -17,6 +17,7 @@
 #  11. v1.4.0 One-Step Mediation (Simple, Parallel M1~~M2, Serial, Direct-Omitted,
 #      Bootstrap, +Moderation+Controls, Observed Invariance, CJK Collisions, Saturated APA)
 #  12. v1.4.2 Parallel Bootstrap Acceleration, iseed Reproducibility & Smart Fit Cache
+#  13. v1.4.3 Auto-Detected Multiple Mediation via Structural Paths + Parallel M1~~M2 + Reachability Guard
 # ==============================================================================
 
 source("R/model_builder.R")
@@ -1002,7 +1003,83 @@ if (has_jmv && has_pkg) {
     stopifnot(!grepl("cached", res_12e2$modelInfo$content, ignore.case = TRUE))
     cat("  [12e] OK\n")
 
-    cat("[PASS] Test 12 passed.\n\n=== ALL 12 AmosSEM v1.4.2 TESTS PASSED SUCCESSFULLY! ===\n")
+    cat("[PASS] Test 12 passed.\n")
+
+    cat("\n[Test 13] v1.4.3 Auto-Detected Multiple Mediation (Structural Paths) + Parallel M1~~M2 + Reachability Guard...\n")
+
+    # 13a. Pure structuralModels parallel multiple mediation (zero mediations rows!) with autoParallelCov = TRUE
+    res_13a <- AmosSEM::amossem(
+        data = demo_df,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("s1", "e1", "w1", "p1"),
+        structuralModels = list(
+            list(),
+            list(list("s1")),
+            list(list("s1")),
+            list(list("s1"), list("e1"), list("w1"))
+        ),
+        autoIndirect = TRUE,
+        autoParallelCov = TRUE,
+        showSyntax = TRUE
+    )
+    ind_13a <- res_13a$indirectTable$asDF
+    stopifnot(sum(ind_13a$effectType == "Specific Indirect") == 2L)
+    stopifnot(any(ind_13a$effectType == "Total Indirect"))
+    stopifnot(any(ind_13a$effectType == "Direct"))
+    stopifnot(any(ind_13a$effectType == "Total"))
+    stopifnot(res_13a$indirectTable$rowCount >= 5L)
+    stopifnot(grepl("e1 ~~ w1|w1 ~~ e1", res_13a$syntaxOutput$content))
+    stopifnot(grepl("parallel mediator disturbance covariance", res_13a$modelInfo$content, ignore.case = TRUE))
+    cat("  [13a] OK\n")
+
+    # 13b. Same model with autoParallelCov = FALSE -> must NOT inject e1 ~~ w1
+    res_13b <- AmosSEM::amossem(
+        data = demo_df,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("s1", "e1", "w1", "p1"),
+        structuralModels = list(
+            list(),
+            list(list("s1")),
+            list(list("s1")),
+            list(list("s1"), list("e1"), list("w1"))
+        ),
+        autoIndirect = TRUE,
+        autoParallelCov = FALSE,
+        showSyntax = TRUE
+    )
+    stopifnot(!grepl("e1 ~~ w1|w1 ~~ e1", res_13b$syntaxOutput$content))
+    cat("  [13b] OK\n")
+
+    # 13c. Hybrid serial + parallel multiple mediation:
+    # s1 -> e1 -> w1 -> p1 (serial!), s1 -> e1 -> p1, s1 -> w1 -> p1, s1 -> w2 -> p1 (parallel!)
+    res_13c <- AmosSEM::amossem(
+        data = demo_df,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("s1", "e1", "w1", "w2", "p1"),
+        structuralModels = list(
+            list(),
+            list(list("s1")),
+            list(list("s1"), list("e1")),
+            list(list("s1")),
+            list(list("s1"), list("e1"), list("w1"), list("w2"))
+        ),
+        autoIndirect = TRUE,
+        autoParallelCov = TRUE,
+        showSyntax = TRUE
+    )
+    ind_13c <- res_13c$indirectTable$asDF
+    spec_13c <- ind_13c[ind_13c$effectType == "Specific Indirect", , drop = FALSE]
+    stopifnot(nrow(spec_13c) >= 4L)
+    stopifnot(any(ind_13c$effectType == "Total Indirect"))
+    syn_13c <- res_13c$syntaxOutput$content
+    # Directed edge e1 -> w1 exists -> MUST NOT add e1 ~~ w1
+    stopifnot(!grepl("e1 ~~ w1|w1 ~~ e1", syn_13c))
+    # w2 has no directed edge to e1 or w1 -> MUST add both covariances
+    stopifnot(grepl("e1 ~~ w2|w2 ~~ e1", syn_13c))
+    stopifnot(grepl("w1 ~~ w2|w2 ~~ w1", syn_13c))
+    cat("  [13c] OK\n")
+
+    cat("[PASS] Test 13 passed.\n\n=== ALL 13 AmosSEM v1.4.3 TESTS PASSED SUCCESSFULLY! ===\n")
 } else {
-    cat("[SKIP] Tests 10-12 skipped (jmvcore or installed AmosSEM package not available locally).\n")
+    cat("[SKIP] Tests 10-13 skipped (jmvcore or installed AmosSEM package not available locally).\n")
 }

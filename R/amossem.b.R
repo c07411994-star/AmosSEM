@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM: Main jamovi Analysis Implementation (R6 Class) — v1.4.2
+# AmosSEM: Main jamovi Analysis Implementation (R6 Class) — v1.4.3
 # ==============================================================================
 
 amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
@@ -159,7 +159,7 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 covariances     = merged_covs,
                 mediations      = opts$mediations,
                 include_direct  = isTRUE(opts$medDirect),
-                covary_parallel = TRUE,
+                covary_parallel = isTRUE(opts$autoParallelCov),
                 treat_ordered   = isTRUE(opts$treatOrdered)
             )
             if (length(med_prep$notes) > 0L) {
@@ -228,10 +228,18 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 definedParams   = opts$definedParams,
                 customSyntax    = opts$customSyntax,
                 autoIndirect    = isTRUE(opts$autoIndirect),
+                autoParallelCov = isTRUE(opts$autoParallelCov),
                 n_groups        = n_groups,
                 control_vars    = ctrl_prep$ctrl_cols,
                 exclude_sources = pure_mod_ws
             )
+            if (!is.null(built$auto_parallel_covs) && length(built$auto_parallel_covs) > 0L) {
+                notes <- c(notes, paste0(
+                    "Auto-added parallel mediator disturbance covariance(s): ",
+                    paste(built$auto_parallel_covs, collapse = ", "),
+                    " (Preacher & Hayes, 2008)."
+                ))
+            }
 
             all_display_map <- c(ctrl_prep$ctrl_display_map, mod_prep$mod_display_map)
 
@@ -383,14 +391,13 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 self$results$modMedTable$setVisible(FALSE)
                 self$results$modPlot$setVisible(FALSE)
                 self$results$modelInfo$setContent(private$.formatHtmlNotice(
-                    "AmosSEM v1.4.2 — Quick Start",
+                    "AmosSEM v1.4.3 — Quick Start",
                     paste0(
                         "<p style='margin:0;'>Build your model with zero-typing drag-and-drop on the left panel:</p>",
                         "<ul style='margin:6px 0 0 18px; padding:0;'>",
-                        "<li><b>Path Analysis (Observed Variables)</b>: Drag single-item variables into <b>Observed Variables</b>, then build paths in <b>1. Structural Paths (&rarr;)</b> or <b>2. One-Step Mediation</b>.</li>",
-                        "<li><b>Latent SEM / CFA</b>: Drag scale items into <b>Latent Variables</b> (smooth scrolling for 4+ factors), then define structural paths, mediations, or moderations.</li>",
-                        "<li><b>2. One-Step Mediation (X &rarr; M &rarr; Y)</b>: Drag X, M (1 or more for parallel mediation with auto M1 &harr; M2), and Y — auto-computes Indirect/Direct/Total effects, % Mediated, Zhao et al. (2010), &amp; 1-click Bootstrap!</li>",
-                        "<li><b>3. One-Step Moderation (X &rarr; Y by W)</b>: Drag X, Y, and W — auto-centers &amp; creates X&times;W + Simple Slopes + Hayes IMM!</li>",
+                        "<li><b>1. Structural Paths &amp; Auto-Mediation (X &rarr; Y)</b>: Just drag predictors into each outcome (just like <i>pathj</i>). AmosSEM automatically detects <b>all simple, parallel, and serial multiple mediations</b>, adds parallel mediator covariances (M<sub>i</sub> &harr; M<sub>j</sub>), and offers 1-click multi-core Bootstrap CIs!</li>",
+                        "<li><b>2. One-Step Moderation (X &rarr; Y by W)</b>: Drag X, Y, and W into the vertical card — auto-centers &amp; creates X&times;W + Simple Slopes + Hayes IMM!</li>",
+                        "<li><b>3. Quick Mediation Shortcut (Optional)</b>: Prefer filling in X, M(1+), Y explicitly? Use the optional shortcut panel — both methods share the same engine.</li>",
                         "<li><b>Control Variables (Covariates)</b>: Drag demographic/control variables once — auto-applies to endogenous variables &amp; dummy-codes categories.</li>",
                         "</ul>"
                     ),
@@ -1163,7 +1170,7 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 } else {
                     self$results$indirectTable$setNote(
                         "deltaNote",
-                        "Delta-method SEs shown. For AMOS-style mediation testing, check 'Use Bootstrap CI for Mediation' under One-Step Mediation (or switch SE to Bootstrap under Estimation & Bootstrap)."
+                        "Delta-method SEs shown. For AMOS-style mediation testing, check 'Use Bootstrap CIs (Multi-Core)' under 1. Structural Paths & Auto-Mediation (or switch SE to Bootstrap under 6. Estimation & Bootstrap)."
                     )
                 }
             } else {

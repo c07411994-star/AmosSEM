@@ -84,10 +84,11 @@ amos_find_mediation_paths <- function(edges, max_depth = 5L, exclude_sources = c
 #' @param definedParams List of custom defined parameters: list(list(name="ab", expr="a*b"), ...)
 #' @param customSyntax Character scalar of extra lavaan lines
 #' @param autoIndirect Logical, whether to auto-generate indirect & total effects
+#' @param autoParallelCov Logical, auto-add M_i ~~ M_j for parallel mediators sharing (X, Y) with no directed path between them
 #' @param n_groups Integer, number of groups (1 for single-group)
 #' @param control_vars Character vector of control variable column names (excluded from auto mediation/labels)
 #' @param exclude_sources Character vector of additional source nodes to exclude from auto mediation (e.g., pure moderators W)
-#' @return List with syntax, latents, edges, covs, indirect_meta, has_model
+#' @return List with syntax, latents, edges, covs, indirect_meta, auto_parallel_covs, has_model
 amos_build_model <- function(
     factors = list(),
     paths = list(),
@@ -95,6 +96,7 @@ amos_build_model <- function(
     definedParams = list(),
     customSyntax = "",
     autoIndirect = FALSE,
+    autoParallelCov = FALSE,
     n_groups = 1L,
     control_vars = character(0),
     exclude_sources = character(0)
@@ -217,6 +219,69 @@ amos_build_model <- function(
             reg_lines <- c(reg_lines, paste0(amos_safe_var(y), " ~ ", paste(rhs_terms, collapse = " + ")))
         }
         lines <- c(lines, "# Structural Model (Regressions)", reg_lines, "")
+    }
+
+    # Auto-add disturbance covariances M_i ~~ M_j for parallel mediators sharing (X, Y)
+    # when NO directed path (direct or transitive) links M_i and M_j (Preacher & Hayes, 2008).
+    auto_parallel_covs <- character(0)
+    if (isTRUE(autoIndirect) && isTRUE(autoParallelCov) && length(raw_med_paths) > 0L && nrow(edges_df) > 0L) {
+        dir_adj <- list()
+        for (i in seq_len(nrow(edges_df))) {
+            u <- edges_df$from[i]
+            v <- edges_df$to[i]
+            dir_adj[[u]] <- unique(c(dir_adj[[u]], v))
+        }
+        can_reach <- function(start_node, target_node) {
+            if (identical(start_node, target_node)) return(TRUE)
+            queue <- dir_adj[[start_node]]
+            if (is.null(queue) || length(queue) == 0L) return(FALSE)
+            visited <- start_node
+            while (length(queue) > 0L) {
+                curr <- queue[1L]
+                queue <- queue[-1L]
+                if (identical(curr, target_node)) return(TRUE)
+                if (curr %in% visited) next
+                visited <- c(visited, curr)
+                nbrs <- dir_adj[[curr]]
+                if (!is.null(nbrs) && length(nbrs) > 0L) {
+                    queue <- c(queue, setdiff(nbrs, visited))
+                }
+            }
+            FALSE
+        }
+
+        existing_cov_keys <- character(0)
+        if (length(covariances) > 0L) {
+            for (cv in covariances) {
+                v1 <- trimws(as.character(if (is.null(cv$var1)) "" else cv$var1))
+                v2 <- trimws(as.character(if (is.null(cv$var2)) "" else cv$var2))
+                if (nzchar(v1) && nzchar(v2) && !identical(v1, v2)) {
+                    existing_cov_keys <- c(existing_cov_keys, paste(sort(c(v1, v2)), collapse = "|||"))
+                }
+            }
+        }
+
+        pair_keys_p <- unique(vapply(raw_med_paths, function(m) paste0(m$source, "|||", m$target), character(1)))
+        for (pk in pair_keys_p) {
+            sub_p <- Filter(function(m) paste0(m$source, "|||", m$target) == pk && length(m$nodes) == 3L, raw_med_paths)
+            if (length(sub_p) < 2L) next
+            mids <- unique(vapply(sub_p, function(m) m$nodes[2L], character(1)))
+            mids <- mids[!(mids %in% all_exclude_sources) & !grepl("^Mod_(.+_x_.+|int_[0-9]+)$", mids)]
+            if (length(mids) < 2L) next
+            for (a in seq_len(length(mids) - 1L)) {
+                for (b in seq.int(a + 1L, length(mids))) {
+                    m1 <- mids[a]
+                    m2 <- mids[b]
+                    if (can_reach(m1, m2) || can_reach(m2, m1)) next
+                    ck <- paste(sort(c(m1, m2)), collapse = "|||")
+                    if (!(ck %in% existing_cov_keys)) {
+                        covariances[[length(covariances) + 1L]] <- list(var1 = m1, var2 = m2)
+                        existing_cov_keys <- c(existing_cov_keys, ck)
+                        auto_parallel_covs <- c(auto_parallel_covs, paste0(m1, " ↔ ", m2))
+                    }
+                }
+            }
+        }
     }
 
     # 3. Explicit Covariances / Error Correlations (~~)
@@ -421,6 +486,7 @@ amos_build_model <- function(
         edges = edges_df,
         covs = covs_df,
         indirect_meta = indirect_meta,
+        auto_parallel_covs = unique(auto_parallel_covs),
         has_model = has_model
     )
 }

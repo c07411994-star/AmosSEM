@@ -1,11 +1,16 @@
-# AmosSEM v1.4.2 — AMOS-Style Structural Equation Modeling for jamovi
+# AmosSEM v1.4.3 — AMOS-Style Structural Equation Modeling for jamovi
 
-**AmosSEM** 是一套專為 **jamovi** 設計、以 **R (`lavaan`)** 為核心的 **AMOS 風格結構方程模型（SEM / Path Analysis / CFA）模組**。借鏡 `pathj` 最順手的「拖拉式路徑建構」，並內建 **無腦一步驟中介分析（One-Step Mediation `X → M → Y`）**、**無腦一步驟調節分析（One-Step Moderation `X → Y by W`）** 與 **一鍵控制變項（Control Variables / Covariates）**，同時以純 R + `lavaan` 實作完整信效度、常態／離群值診斷、多群組恆等性、**多核心 Bootstrap 平行加速與智慧結果快取**、**AMOS 風格路徑圖** 與 APA 7th 摘要草稿，無需安裝 `semPlot` 或 `semTools`。
+**AmosSEM** 是一套專為 **jamovi** 設計、以 **R (`lavaan`)** 為核心的 **AMOS 風格結構方程模型（SEM / Path Analysis / CFA）模組**。借鏡 `pathj` 最順手的「拖拉式路徑建構＋**全自動多重中介辨識**」，並內建 **自動平行中介殘差共變（`M1 ↔ M2`）**、**無腦一步驟調節分析（One-Step Moderation `X → Y by W`）** 與 **一鍵控制變項（Control Variables / Covariates）**，同時以純 R + `lavaan` 實作完整信效度、常態／離群值診斷、多群組恆等性、**多核心 Bootstrap 平行加速與智慧結果快取**、**AMOS 風格路徑圖** 與 APA 7th 摘要草稿，無需安裝 `semPlot` 或 `semTools`。
 
 ---
 
-## v1.4.2 多核心 Bootstrap 平行加速與智慧快取 ＋ v1.4.1 防出血優化 ＋ v1.4.0 一步驟中介
+## v1.4.3 自動多重中介＋防出血卡片與輸入框加寬 ＋ v1.4.2 多核心加速
 
+- **v1.4.3 `pathj` 式全自動多重中介辨識與介面再修正**：
+  - **1. Structural Paths & Auto-Mediation（主流程）**：只要像 `pathj` 一樣拖好每條結構路徑，系統即自動偵測**所有單一、平行多重與序列（混合）中介效果**、計算 Specific/Total Indirect、`% Mediated` 與 Zhao et al. (2010) 分類。
+  - **新增 `Auto-Covary Parallel Mediators`（預設開啟）**：同一對 `(X, Y)` 下若有 2 個以上平行中介變項且彼此間無直接／遞移有向路徑，會自動補上 `M_i ~~ M_j` 殘差共變（序列鏈不會誤加）；同時把 `Use Bootstrap CIs (Multi-Core)` 直接放在 Section `1.`，Section `2.` 升為 **One-Step Moderation**，Section `3.` 保留為選用的 **Quick Mediation Shortcut**。
+  - **徹底修正 `X/Y/W` 與 `X/M/Y` 拖拉框水平出血**：將 3 欄橫向表格改為單欄垂直卡片排版（`LayoutBox` + `valueKey`），縮短全部 `TargetLayoutBox` 標題並補上防溢出 CSS。
+  - **加寬數字與字串輸入框**：`Bootstrap Samples` 與 `Random Seed` 由 `25px`（`small`）加寬至 `100px`（`large`），`5000`／`10000`／`1234` 皆可一次完整顯示；其餘門檻／核心數／組別欄位亦加寬至 `50px`（`normal`）。
 - **v1.4.2 多核心 Bootstrap 平行加速與智慧結果快取（Performance Boost）**：
   - **預設開啟多核心平行加速（`Parallel Multi-Core Speedup`）**：突破 CRAN `lavaan` 預設僅使用 2 核心的限制，Auto 模式（`CPU Cores = 0`）自動依系統偵測核心數啟用「總核心數 − 1」（macOS/Linux 使用 `multicore`、Windows 使用 `snow`；自動安全限幅避免超過 `lavaan` 上限）。
   - **完全可重現（`iseed`）與自動單核心降級**：平行模式下自動透過 `lavaan` 的 `iseed` 確保每次重跑信賴區間一致（`bootSeed = 0` 則保持隨機且跳過快取）；若環境不支援平行運算，會自動無痛降級為單核心執行並顯示提示。
@@ -38,21 +43,21 @@
 
 ---
 
-## 核心使用者體驗亮點（v1.2.0 – v1.4.2）
+## 核心使用者體驗亮點（v1.2.0 – v1.4.3）
 
-1. **借鏡 `pathj` 的零打字拖拉建模（Zero-Typing Drag & Drop）**
-   - 定義好 **Latent Variables**（及選填的 **Observed Variables**）後，右側 **1. Structural Paths (`Outcome ← Predictors`)**、**2. One-Step Mediation (`X → M → Y`)**、**3. One-Step Moderation (`X → Y by W`)** 與 **4. Covariances (`Select Pairs`)** 自動帶出所有因素與變項，直接拖拉或點選 `→` 即可，免手動打字。
-2. **「無腦一步驟」中介與調節分析（One-Step Mediation & Moderation）**
-   - **中介**：拖入 `X`、`M`（支援平行多個）、`Y`，自動建立路徑、平行殘差共變 `M1 ~~ M2`、1-click Bootstrap、Specific/Total Indirect、`% Mediated` 與 Zhao et al. (2010) 分類。
-   - **調節**：拖入 `X`、`Y`、`W`，自動完成平均數中心化、雙重平均中心化配對乘積指標（Lin et al., 2010；Marsh et al., 2004）或合成交互項、二元類別 0/1 編碼、**Simple Slopes 條件斜率表**、**Hayes (2015) IMM 調節中介指數** 與純 R 交互作用圖。
+1. **借鏡 `pathj` 的零打字拖拉建模＋自動多重中介（Zero-Typing Drag & Drop）**
+   - 定義好 **Latent Variables**（及選填的 **Observed Variables**）後，右側 **1. Structural Paths & Auto-Mediation (`X → Y`)**、**2. One-Step Moderation (`X → Y by W`)**、**3. Quick Mediation Shortcut (Optional)** 與 **4. Covariances (`Select 2 items →`)** 自動帶出所有因素與變項，直接拖拉即可，免手動打字。
+2. **「無腦一步驟」調節與選用中介捷徑**
+   - **調節**：單欄垂直卡片拖入 `X`、`Y`、`W`，自動完成平均數中心化、雙重平均中心化配對乘積指標（Lin et al., 2010；Marsh et al., 2004）或合成交互項、二元類別 0/1 編碼、**Simple Slopes 條件斜率表**、**Hayes (2015) IMM 調節中介指數** 與純 R 交互作用圖。
+   - **中介**：可在 Section `1.` 拖好路徑後直接全自動偵測所有單一／平行／序列中介（含 `M1 ~~ M2` 殘差共變與 1-click Bootstrap），亦可使用 Section `3.` 捷徑快速填寫 `X`、`M(多)`、`Y`。
 3. **修復 4 個以上潛在變項無法往下捲動（macOS）**
    - 保留緊湊且可捲動的清單高度，並透過 `jamovi/js/amossem.events.js` 覆寫 jamovi macOS `.mac-scroll-fix` 捲動鎖定問題，常駐捲軸並於新增項目時自動捲動對焦。
 
 ---
 
-## 對標評測：IBM SPSS AMOS vs `jmv::cfa` vs `pathj` / `SEMLj` vs `AmosSEM v1.4.2`
+## 對標評測：IBM SPSS AMOS vs `jmv::cfa` vs `pathj` / `SEMLj` vs `AmosSEM v1.4.3`
 
-| 功能維度 | IBM SPSS AMOS | jamovi `jmv::cfa` | `pathj` / `SEMLj` | **AmosSEM v1.4.2** |
+| 功能維度 | IBM SPSS AMOS | jamovi `jmv::cfa` | `pathj` / `SEMLj` | **AmosSEM v1.4.3** |
 | :--- | :---: | :---: | :---: | :---: |
 | 一步驟中介分析（`X → M → Y`） | 手動拉線＋寫估計式 | ❌ | ⚠️ 需手動拉兩段並寫語法 | ✅ **拖拉 `X, M(多), Y` 一步自動完成**（含平行 `M1 ~~ M2`＋1-click Bootstrap＋Zhao 分類） |
 | Bootstrap 多核心加速與快取 | ❌（單核心） | ❌ | ⚠️ 僅預設 2 核平行、無快取 | ✅ **Auto 總核心−1 平行＋`iseed` 可重現＋智慧快取免重算** |

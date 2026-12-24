@@ -224,6 +224,14 @@ const injectAmosCss = function() {
         '    font-weight: 600;',
         '    font-size: 12px;',
         '    padding: 2px 0 1px 0;',
+        '}',
+        '.silky-options-supplier-group .silky-target-list-header {',
+        '    overflow: hidden;',
+        '    text-overflow: ellipsis;',
+        '}',
+        '.silky-options-supplier-group .silky-option-list {',
+        '    max-width: 100%;',
+        '    box-sizing: border-box;',
         '}'
     ].join('\n');
     document.head.appendChild(style);

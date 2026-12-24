@@ -2,7 +2,7 @@
 name: amossem
 title: AMOS-Style SEM
 menuGroup: AmosSEM
-version: '1.4.2'
+version: '1.4.3'
 jas: '1.2'
 
 options:
@@ -106,7 +106,7 @@ options:
     default: true
 
   - name: medBootstrap
-    title: Use Bootstrap CI (recommended)
+    title: Use Bootstrap CIs (Multi-Core)
     type: Bool
     default: false
 
@@ -195,7 +195,12 @@ options:
           title: Var 2
 
   - name: autoIndirect
-    title: Auto-compute indirect & total effects
+    title: Auto-Detect All Mediation Effects
+    type: Bool
+    default: true
+
+  - name: autoParallelCov
+    title: Auto-Covary Parallel Mediators
     type: Bool
     default: true
 

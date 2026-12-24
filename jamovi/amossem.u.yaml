@@ -18,7 +18,7 @@ children:
       - factor
     children:
       - type: TargetLayoutBox
-        label: "Latent Variables (CFA / Scales)"
+        label: "Latent Variables"
         children:
           - type: ListBox
             name: factors
@@ -55,7 +55,7 @@ children:
                     listItemAdded: './amossem.events::onFactorChanged'
                     listItemRemoved: './amossem.events::onFactorChanged'
       - type: TargetLayoutBox
-        label: "Observed Variables (X, M, Y, W)"
+        label: "Observed Variables"
         children:
           - type: VariablesListBox
             name: obsVars
@@ -64,14 +64,14 @@ children:
             events:
               change: './amossem.events::onObsVarsChanged'
       - type: TargetLayoutBox
-        label: "Control Variables (Covariates)"
+        label: "Control Variables"
         children:
           - type: VariablesListBox
             name: controlVars
             height: small
             isTarget: true
       - type: TargetLayoutBox
-        label: "Grouping Variable (Multi-Group)"
+        label: "Grouping Variable"
         children:
           - type: VariablesListBox
             name: groupVar
@@ -89,7 +89,7 @@ children:
         name: doNotRun
 
   - type: CollapseBox
-    label: "1. Structural Paths (X → Y)"
+    label: "1. Structural Paths & Auto-Mediation (X → Y)"
     collapsed: false
     stretchFactor: 1
     children:
@@ -136,6 +136,16 @@ children:
                           template:
                             type: TermLabel
           - type: Label
+            label: Auto-Mediation & Indirect Effects
+            children:
+              - type: CheckBox
+                name: autoIndirect
+              - type: CheckBox
+                name: autoParallelCov
+                enable: (autoIndirect)
+              - type: CheckBox
+                name: medBootstrap
+          - type: Label
             label: Control Variable Options
             children:
               - type: ComboBox
@@ -146,85 +156,7 @@ children:
                 enable: (controlVars)
 
   - type: CollapseBox
-    label: "2. One-Step Mediation (X → M → Y)"
-    collapsed: true
-    stretchFactor: 1
-    children:
-      - type: LayoutBox
-        margin: large
-        stretchFactor: 1
-        children:
-          - type: Supplier
-            name: medSupplier
-            label: Factors & Variables
-            format: term
-            persistentItems: true
-            stretchFactor: 1
-            events:
-              update: './amossem.events::onUpdate_medSupplier'
-            children:
-              - type: TargetLayoutBox
-                label: "Drag X, M, Y (Auto-adds X → M → Y)"
-                children:
-                  - type: ListBox
-                    name: mediations
-                    height: normal
-                    addButton: "+ Add Mediation"
-                    ghostText: "Click '+ Add Mediation', then drag X, M, Y"
-                    showColumnHeaders: true
-                    selectable: true
-                    events:
-                      listItemAdded: './amossem.events::onMedAdded'
-                      change: './amossem.events::onMedChanged'
-                    columns:
-                      - name: predictor
-                        label: Predictor (X)
-                        stretchFactor: 1
-                        template:
-                          type: ListBox
-                          name: medX
-                          isTarget: true
-                          valueFilter: unique
-                          height: smallest
-                          ghostText: drag X
-                          template:
-                            type: TermLabel
-                      - name: mediator
-                        label: Mediator (M)
-                        stretchFactor: 1
-                        template:
-                          type: ListBox
-                          name: medM
-                          isTarget: true
-                          valueFilter: unique
-                          height: auto
-                          ghostText: "drag M (1+)"
-                          template:
-                            type: TermLabel
-                      - name: outcome
-                        label: Outcome (Y)
-                        stretchFactor: 1
-                        template:
-                          type: ListBox
-                          name: medY
-                          isTarget: true
-                          valueFilter: unique
-                          height: smallest
-                          ghostText: drag Y
-                          template:
-                            type: TermLabel
-          - type: Label
-            label: Mediation Options
-            children:
-              - type: CheckBox
-                name: medDirect
-              - type: CheckBox
-                name: autoIndirect
-              - type: CheckBox
-                name: medBootstrap
-
-  - type: CollapseBox
-    label: "3. One-Step Moderation (X → Y by W)"
+    label: "2. One-Step Moderation (X → Y by W)"
     collapsed: true
     stretchFactor: 1
     children:
@@ -242,49 +174,55 @@ children:
               update: './amossem.events::onUpdate_modSupplier'
             children:
               - type: TargetLayoutBox
-                label: "Drag X, Y, W (Auto-adds X, W & X×W → Y)"
+                label: "Moderation (X → Y by W)"
                 children:
                   - type: ListBox
                     name: moderations
-                    height: normal
+                    height: large
                     addButton: "+ Add Moderation"
-                    ghostText: "Click '+ Add Moderation', then drag X, Y, W"
-                    showColumnHeaders: true
+                    ghostText: "Click '+' to add"
                     selectable: true
                     events:
                       listItemAdded: './amossem.events::onModAdded'
                       change: './amossem.events::onModChanged'
-                    columns:
-                      - name: predictor
-                        label: Predictor (X)
-                        stretchFactor: 1
-                        template:
-                          type: ListBox
+                    templateName: linreg-block-template
+                    template:
+                      type: LayoutBox
+                      margin: small
+                      children:
+                        - type: Label
+                          label: Predictor (X)
+                          margin: small
+                        - type: ListBox
                           name: modX
+                          valueKey:
+                            - predictor
                           isTarget: true
                           valueFilter: unique
                           height: smallest
                           ghostText: drag X
                           template:
                             type: TermLabel
-                      - name: outcome
-                        label: Outcome (Y)
-                        stretchFactor: 1
-                        template:
-                          type: ListBox
+                        - type: Label
+                          label: Outcome (Y)
+                          margin: small
+                        - type: ListBox
                           name: modY
+                          valueKey:
+                            - outcome
                           isTarget: true
                           valueFilter: unique
                           height: smallest
                           ghostText: drag Y
                           template:
                             type: TermLabel
-                      - name: moderator
-                        label: Moderator (W)
-                        stretchFactor: 1
-                        template:
-                          type: ListBox
+                        - type: Label
+                          label: Moderator (W)
+                          margin: small
+                        - type: ListBox
                           name: modW
+                          valueKey:
+                            - moderator
                           isTarget: true
                           valueFilter: unique
                           height: smallest
@@ -306,8 +244,88 @@ children:
                   - type: TextBox
                     name: modPlotIndex
                     format: number
-                    width: small
+                    width: normal
                     enable: (showModPlot)
+
+  - type: CollapseBox
+    label: "3. Quick Mediation Shortcut (Optional)"
+    collapsed: true
+    stretchFactor: 1
+    children:
+      - type: LayoutBox
+        margin: large
+        stretchFactor: 1
+        children:
+          - type: Supplier
+            name: medSupplier
+            label: Factors & Variables
+            format: term
+            persistentItems: true
+            stretchFactor: 1
+            events:
+              update: './amossem.events::onUpdate_medSupplier'
+            children:
+              - type: TargetLayoutBox
+                label: "Mediation (X → M → Y)"
+                children:
+                  - type: ListBox
+                    name: mediations
+                    height: large
+                    addButton: "+ Add Mediation"
+                    ghostText: "Click '+' to add"
+                    selectable: true
+                    events:
+                      listItemAdded: './amossem.events::onMedAdded'
+                      change: './amossem.events::onMedChanged'
+                    templateName: linreg-block-template
+                    template:
+                      type: LayoutBox
+                      margin: small
+                      children:
+                        - type: Label
+                          label: Predictor (X)
+                          margin: small
+                        - type: ListBox
+                          name: medX
+                          valueKey:
+                            - predictor
+                          isTarget: true
+                          valueFilter: unique
+                          height: smallest
+                          ghostText: drag X
+                          template:
+                            type: TermLabel
+                        - type: Label
+                          label: Mediator(s) (M)
+                          margin: small
+                        - type: ListBox
+                          name: medM
+                          valueKey:
+                            - mediator
+                          isTarget: true
+                          valueFilter: unique
+                          height: auto
+                          ghostText: "drag M (1+)"
+                          template:
+                            type: TermLabel
+                        - type: Label
+                          label: Outcome (Y)
+                          margin: small
+                        - type: ListBox
+                          name: medY
+                          valueKey:
+                            - outcome
+                          isTarget: true
+                          valueFilter: unique
+                          height: smallest
+                          ghostText: drag Y
+                          template:
+                            type: TermLabel
+          - type: Label
+            label: Shortcut Options
+            children:
+              - type: CheckBox
+                name: medDirect
 
   - type: CollapseBox
     label: "4. Covariances & Error Correlations (↔)"
@@ -324,7 +342,7 @@ children:
           update: './amossem.events::onUpdate_covSupplier'
         children:
           - type: TargetLayoutBox
-            label: "Select 2 items & click →"
+            label: "Select 2 items →"
             children:
               - type: VariablesListBox
                 name: covPairs
@@ -385,11 +403,11 @@ children:
               - type: TextBox
                 name: ciLevel
                 format: number
-                width: small
+                width: normal
               - type: TextBox
                 name: bootSamples
                 format: number
-                width: small
+                width: large
                 enable: (seType:bootstrap || medBootstrap)
               - type: ComboBox
                 name: bootCiType
@@ -397,7 +415,7 @@ children:
               - type: TextBox
                 name: bootSeed
                 format: number
-                width: small
+                width: large
                 enable: (seType:bootstrap || medBootstrap)
               - type: CheckBox
                 name: bootParallel
@@ -406,7 +424,7 @@ children:
                   - type: TextBox
                     name: bootCores
                     format: number
-                    width: small
+                    width: normal
                     enable: (bootParallel)
 
   - type: CollapseBox
@@ -458,7 +476,7 @@ children:
                       - type: TextBox
                         name: residThreshold
                         format: number
-                        width: small
+                        width: normal
                         enable: (showResiduals)
                   - type: CheckBox
                     name: showModIndices
@@ -466,7 +484,7 @@ children:
                       - type: TextBox
                         name: miThreshold
                         format: number
-                        width: small
+                        width: normal
                         enable: (showModIndices)
 
   - type: CollapseBox
@@ -495,7 +513,7 @@ children:
               - type: TextBox
                 name: diagramGroup
                 format: number
-                width: small
+                width: normal
                 enable: (showDiagram && groupVar)
           - type: Label
             label: Display Elements
@@ -560,14 +578,14 @@ children:
                         - name
                       label: Name
                       format: string
-                      width: small
+                      width: normal
                     - type: TextBox
                       name: defExpr
                       valueKey:
                         - expr
                       label: Formula
                       format: string
-                      width: normal
+                      width: large
           - type: TargetLayoutBox
             label: Labeled Structural Paths (Optional)
             children:
@@ -588,21 +606,21 @@ children:
                         - from
                       label: From
                       format: string
-                      width: small
+                      width: normal
                     - type: TextBox
                       name: pathTo
                       valueKey:
                         - to
                       label: To
                       format: string
-                      width: small
+                      width: normal
                     - type: TextBox
                       name: pathLabel
                       valueKey:
                         - label
                       label: Label
                       format: string
-                      width: small
+                      width: normal
           - type: TargetLayoutBox
             label: Manual Covariances (Optional)
             children:
@@ -623,16 +641,16 @@ children:
                         - var1
                       label: Var 1
                       format: string
-                      width: small
+                      width: large
                     - type: TextBox
                       name: covVar2
                       valueKey:
                         - var2
                       label: Var 2
                       format: string
-                      width: small
+                      width: large
           - type: TextBox
             name: customSyntax
             label: Extra lavaan Lines
             format: string
-            width: large
+            width: largest
