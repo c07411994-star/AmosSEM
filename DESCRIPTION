@@ -4,7 +4,7 @@ Title: AMOS-Style Structural Equation Modeling for jamovi
 Version: 1.5.1
 Date: 2026-12-24
 Author: AmosSEM Contributors
-Maintainer: AmosSEM Contributors <amossem@example.com>
+Maintainer: AmosSEM Contributors <c07411994@gmail.com>
 Description: An AMOS-inspired Structural Equation Modeling (SEM) and
     Confirmatory Factor Analysis (CFA) module for jamovi powered by lavaan.
     Supports native GUI construction of latent variables, observed path models,
