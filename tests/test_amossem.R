@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM v1.5.0: Comprehensive Verification Test Suite (run with R + lavaan)
+# AmosSEM v1.5.1: Comprehensive Verification Test Suite (run with R + lavaan)
 # Tests:
 #   1. Model syntax builder + automatic mediation + 2nd-order CFA syntax
 #   2. Full SEM + Mediation + Standardized CIs + Zhao et al. (2010) classification
@@ -662,7 +662,7 @@ stopifnot(length(mp_14a_dmc$covariances) >= 1L)
 cov_pairs_14a <- vapply(mp_14a_dmc$covariances, function(cv) paste(sort(c(cv$var1, cv$var2)), collapse = "|"), character(1))
 stopifnot("LatX|W_obs" %in% cov_pairs_14a)
 b_14a_cov <- amos_build_model(factors = mp_14a_dmc$factors, paths = mp_14a_dmc$paths, covariances = mp_14a_dmc$covariances)
-b_14a_nocov <- amos_build_model(factors = mp_14a_dmc$factors, paths = mp_14a_dmc$paths, covariances = list())
+b_14a_nocov <- amos_build_model(factors = mp_14a_dmc$factors, paths = mp_14a_dmc$paths, covariances = list(), autoExogCov = FALSE)
 fit_14a_cov <- amos_call_lavaan_sem(list(model = b_14a_cov$syntax, data = mp_14a_dmc$data))
 fit_14a_nocov <- amos_call_lavaan_sem(list(model = b_14a_nocov$syntax, data = mp_14a_dmc$data))
 stopifnot(lavaan::lavInspect(fit_14a_cov, "converged"))
@@ -733,6 +733,79 @@ stopifnot(length(hit_bad_docall) == 0L)
 cat("  [14j] OK\n")
 
 cat("[PASS] Standalone Test 14a/14b/14j passed.\n")
+
+cat("\n[Test 15] v1.5.1 checks (plain Lat+Obs Cov, same-type delta fit, binary invariance, APA)...\n")
+# 15a. Latent X + observed Z as predictors, no moderation and no controls
+set.seed(3)
+df_15 <- demo_df
+df_15$Z <- as.numeric(scale(rowMeans(df_15[paste0("s", 1:4)]))) * 0.6 + rnorm(nrow(df_15), 0, 0.8)
+fac_15 <- list(
+    list(label = "Support", vars = paste0("s", 1:4)),
+    list(label = "Performance", vars = paste0("p", 1:4))
+)
+pth_15 <- list(
+    list(from = "Support", to = "Performance", label = ""),
+    list(from = "Z", to = "Performance", label = "")
+)
+b_15 <- amos_build_model(factors = fac_15, paths = pth_15)
+b_15_off <- amos_build_model(factors = fac_15, paths = pth_15, autoExogCov = FALSE)
+stopifnot(identical(b_15$auto_exog_covs, "Support ↔ Z"), length(b_15_off$auto_exog_covs) == 0L)
+f_15 <- amos_call_lavaan_sem(list(model = b_15$syntax, data = df_15))
+f_15_ref <- amos_call_lavaan_sem(list(model = paste0(b_15_off$syntax, "\nSupport ~~ Z"), data = df_15))
+f_15_off <- amos_call_lavaan_sem(list(model = b_15_off$syntax, data = df_15))
+fm_15 <- function(f) lavaan::fitMeasures(f, c("chisq", "df", "cfi"))
+stopifnot(isTRUE(all.equal(as.numeric(fm_15(f_15)), as.numeric(fm_15(f_15_ref)), tolerance = 1e-6)))
+stopifnot(fm_15(f_15)[["df"]] == fm_15(f_15_off)[["df"]] - 1, fm_15(f_15)[["cfi"]] > fm_15(f_15_off)[["cfi"]] + 0.05)
+# The user's own specification wins; ordinal mode warns; opted-out controls stay untouched;
+# endogenous latents, indicators, and observed-only models get nothing
+stopifnot(length(amos_build_model(factors = fac_15, paths = pth_15, customSyntax = "Support ~~ 0*Z")$auto_exog_covs) == 0L)
+b_15_ord <- amos_build_model(factors = fac_15, paths = pth_15, treat_ordered = TRUE)
+stopifnot(length(b_15_ord$auto_exog_covs) == 0L, identical(b_15_ord$omitted_exog_covs, "Support ↔ Z"))
+stopifnot(length(amos_build_model(factors = fac_15, paths = pth_15, exog_cov_exclude = "Z")$auto_exog_covs) == 0L)
+stopifnot(length(amos_build_model(factors = fac_15, paths = list(
+    list(from = "Z", to = "Support", label = ""), list(from = "Support", to = "Performance", label = "")
+))$auto_exog_covs) == 0L)
+stopifnot(length(amos_build_model(paths = list(list(from = "s1", to = "p1", label = ""), list(from = "Z", to = "p1", label = "")))$auto_exog_covs) == 0L)
+cat("  [15a] OK\n")
+
+# 15b. Every delta in the invariance table uses one CFI/RMSEA type
+stopifnot(attr(inv_ord, "fit_type") %in% c("robust", "scaled", "unscaled"))
+stopifnot(isTRUE(all.equal(inv_ord$d_cfi[-1L], diff(inv_ord$cfi))), isTRUE(all.equal(inv_ord$d_rmsea[-1L], diff(inv_ord$rmsea))))
+sfx_15 <- switch(attr(inv_ord, "fit_type"), robust = ".robust", scaled = ".scaled", "")
+for (k_15 in seq_len(4L)) {
+    eq_15 <- list(character(0), "loadings", c("loadings", "thresholds", "intercepts"),
+                  c("loadings", "thresholds", "intercepts", "residuals"))[[k_15]]
+    a_15 <- list(model = b_14b$syntax, data = df_14b, group = "grp", estimator = "WLSMV", ordered = TRUE, parameterization = "theta")
+    if (length(eq_15) > 0L) a_15$group.equal <- eq_15
+    cfi_15 <- suppressWarnings(lavaan::fitMeasures(amos_call_lavaan_sem(a_15)))[[paste0("cfi", sfx_15)]]
+    stopifnot(isTRUE(all.equal(as.numeric(cfi_15), inv_ord$cfi[k_15], tolerance = 1e-6)))
+}
+cat("  [15b] OK (", attr(inv_ord, "fit_type"), ")\n", sep = "")
+
+# 15c. Binary items: joint test, always identified, df strictly increasing
+df_15c <- demo_df
+for (v in c(paste0("s", 1:4), paste0("p", 1:4))) df_15c[[v]] <- ordered(as.integer(demo_df[[v]] > stats::median(demo_df[[v]])))
+inv_bin <- amos_run_invariance(
+    syntax = amos_build_model(factors = fac_15, n_groups = 2L)$syntax, data = df_15c,
+    group_var = "Group", estimator = "WLSMV", ordered_arg = TRUE
+)
+print(inv_bin[, c("model", "df", "d_df", "verdict")])
+stopifnot(nrow(inv_bin) == 2L, all(inv_bin$verdict != "Did not converge"), inv_bin$d_df[2L] == 12L)
+stopifnot(length(attr(inv_bin, "binary_items")) == 8L)
+cat("  [15c] OK\n")
+
+# 15d. APA draft: each CI beside its own estimate, small B readable, no % mediated when n.s., fit wording
+ind_15 <- data.frame(effectType = "Specific Indirect", pathDesc = "BO → JS → TI", est = 0.0039, ci_lower = -0.0055,
+    ci_upper = 0.0146, std_all = 0.0122, std_ci_lower = -0.0186, std_ci_upper = 0.0429, pct_mediated = NA_real_, med_class = "")
+fv_15 <- list(chisq = 3.009, df = 1, pvalue = 0.083, cmin_df = 3.009, cfi = 0.996, tli = 0.915, rmsea = 0.078, rmsea_lo = 0, rmsea_hi = 0.186, srmr = 0.006)
+apa_15 <- amos_generate_apa(fit_vals = fv_15, n_obs = 330, ind_df = ind_15, has_latents = FALSE)
+stopifnot(grepl("0.004, 95% CI [-0.005, 0.015]; &beta; = .012, 95% CI [-.019, .043])", apa_15, fixed = TRUE) ||
+          grepl("0.004, 95% CI [-0.006, 0.015]; &beta; = .012, 95% CI [-.019, .043])", apa_15, fixed = TRUE))
+stopifnot(grepl("lenient cutoffs", apa_15), grepl("few degrees of freedom", apa_15), !grepl("% mediated", apa_15, fixed = TRUE))
+mk_15 <- function(est, lo, hi) data.frame(est = est, pvalue = NA_real_, ci.lower = lo, ci.upper = hi)
+stopifnot(is.na(amos_classify_mediation(mk_15(.2, .1, .3), mk_15(.01, -.1, .1), mk_15(.21, .1, .3), ci_used = TRUE)$pct_mediated))
+stopifnot(is.finite(amos_classify_mediation(mk_15(.2, .1, .3), mk_15(.1, .05, .2), mk_15(.3, .1, .5), ci_used = TRUE)$pct_mediated))
+cat("  [15d] OK\n[PASS] Test 15 passed.\n")
 
 cat("\n[Test 10] Real jmvcore End-to-End Integration...\n")
 has_jmv <- requireNamespace("jmvcore", quietly = TRUE)
@@ -1398,7 +1471,7 @@ if (has_jmv && has_pkg) {
     stopifnot(any(res_14i_lat$reliabilityTable$asDF$latent == "Latent X-1"))
     cat("  [14i] OK\n")
 
-    cat("[PASS] Test 14 passed.\n\n=== ALL 14 AmosSEM v1.5.0 TESTS PASSED SUCCESSFULLY! ===\n")
+    cat("[PASS] Test 14 passed.\n\n=== ALL 15 AmosSEM v1.5.1 TESTS PASSED SUCCESSFULLY! ===\n")
 } else {
     cat("[SKIP] Tests 10-14 (jmvcore integration) skipped (jmvcore or installed AmosSEM package not available locally).\n")
 }

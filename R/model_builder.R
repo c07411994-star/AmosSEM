@@ -328,6 +328,10 @@ amos_find_mediation_paths <- function(edges, max_depth = 5L, exclude_sources = c
 #' @param control_vars Character vector of control variable column names (excluded from auto mediation/labels)
 #' @param exclude_sources Character vector of additional source nodes to exclude from auto mediation (e.g., pure moderators W)
 #' @param display_map Named list mapping internal alias/synthetic names to display labels
+#' @param autoExogCov Logical, free covariances between exogenous latent factors and exogenous observed predictors.
+#'   lavaan does not add these automatically, so omitting them silently fixes the correlations to 0.
+#' @param treat_ordered Logical, ordinal/WLSMV mode (covariances are not added; pairs are returned for a warning)
+#' @param exog_cov_exclude Character vector of observed predictors to leave alone (e.g., controls when the user opted out)
 #' @return List with syntax, latents, edges, covs, indirect_meta, auto_parallel_covs, has_model
 amos_build_model <- function(
     factors = list(),
@@ -340,7 +344,10 @@ amos_build_model <- function(
     n_groups = 1L,
     control_vars = character(0),
     exclude_sources = character(0),
-    display_map = list()
+    display_map = list(),
+    autoExogCov = TRUE,
+    treat_ordered = FALSE,
+    exog_cov_exclude = character(0)
 ) {
     lines <- character(0)
     latents <- list()
@@ -527,6 +534,50 @@ amos_build_model <- function(
                         existing_cov_keys <- c(existing_cov_keys, ck)
                         auto_parallel_covs <- c(auto_parallel_covs, paste0(disp_nm(m1), " ↔ ", disp_nm(m2)))
                     }
+                }
+            }
+        }
+    }
+
+    # Free exogenous latent <-> exogenous observed covariances for every structural model,
+    # not only those with moderation or controls. obs1 ~~ obs2 is never written, so lavaan
+    # keeps fixed.x = TRUE for the observed predictors.
+    auto_exog_covs <- character(0)
+    omitted_exog_covs <- character(0)
+    if (isTRUE(autoExogCov) && length(latents) > 0L && nrow(edges_df) > 0L) {
+        lat_nms <- names(latents)
+        lat_rhs <- unique(unlist(latents, use.names = FALSE))
+        exog_lats <- setdiff(lat_nms, c(edges_df$to, lat_rhs))
+        exog_obs <- setdiff(unique(edges_df$from), c(edges_df$to, lat_nms, lat_rhs, as.character(exog_cov_exclude)))
+        pair_key <- function(v1, v2) paste(sort(c(v1, v2)), collapse = "|||")
+
+        user_keys <- character(0)
+        for (cv in covariances) {
+            v1 <- trimws(as.character(if (is.null(cv$var1)) "" else cv$var1))
+            v2 <- trimws(as.character(if (is.null(cv$var2)) "" else cv$var2))
+            if (nzchar(v1) && nzchar(v2)) user_keys <- c(user_keys, pair_key(v1, v2))
+        }
+        # Respect pairs the user already specified (e.g., "F ~~ 0*Z") in custom lavaan syntax
+        cs_lines <- unlist(strsplit(paste(as.character(customSyntax), collapse = "\n"), "[\n;]"))
+        cs_lines <- sub("[#!].*$", "", cs_lines)
+        for (ln in cs_lines[grepl("~~", cs_lines, fixed = TRUE)]) {
+            sides <- strsplit(ln, "~~", fixed = TRUE)[[1L]]
+            if (length(sides) != 2L) next
+            clean <- function(z) trimws(gsub("`", "", sub("^.*\\*", "", z), fixed = TRUE))
+            lhs <- clean(strsplit(sides[1L], "+", fixed = TRUE)[[1L]])
+            rhs <- clean(strsplit(sides[2L], "+", fixed = TRUE)[[1L]])
+            for (l1 in lhs) for (r1 in rhs) user_keys <- c(user_keys, pair_key(l1, r1))
+        }
+
+        for (lv in exog_lats) {
+            for (ov in exog_obs) {
+                if (pair_key(lv, ov) %in% user_keys) next
+                desc <- paste0(disp_nm(lv), " ↔ ", disp_nm(ov))
+                if (isTRUE(treat_ordered)) {
+                    omitted_exog_covs <- c(omitted_exog_covs, desc)
+                } else {
+                    covariances[[length(covariances) + 1L]] <- list(var1 = lv, var2 = ov)
+                    auto_exog_covs <- c(auto_exog_covs, desc)
                 }
             }
         }
@@ -738,6 +789,8 @@ amos_build_model <- function(
         covs = covs_df,
         indirect_meta = indirect_meta,
         auto_parallel_covs = unique(auto_parallel_covs),
+        auto_exog_covs = unique(auto_exog_covs),
+        omitted_exog_covs = unique(omitted_exog_covs),
         has_model = has_model
     )
 }

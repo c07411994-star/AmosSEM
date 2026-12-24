@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM: Main jamovi Analysis Implementation (R6 Class) — v1.5.0
+# AmosSEM: Main jamovi Analysis Implementation (R6 Class) — v1.5.1
 # ==============================================================================
 
 amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
@@ -329,7 +329,10 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 n_groups        = n_groups,
                 control_vars    = ctrl_prep$ctrl_cols,
                 exclude_sources = pure_mod_ws,
-                display_map     = all_display_map
+                display_map     = all_display_map,
+                autoExogCov     = TRUE,
+                treat_ordered   = isTRUE(opts$treatOrdered),
+                exog_cov_exclude = if (isTRUE(opts$controlCovaryExog)) character(0) else ctrl_prep$ctrl_cols
             )
             if (isTRUE(alias_map$has_aliases) && isTRUE(built$has_model)) {
                 pairs_txt <- paste(
@@ -345,6 +348,20 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                     "Auto-added parallel mediator disturbance covariance(s): ",
                     paste(built$auto_parallel_covs, collapse = ", "),
                     " (Preacher & Hayes, 2008)."
+                ))
+            }
+            if (length(built$auto_exog_covs) > 0L) {
+                notes <- c(notes, paste0(
+                    "Auto-added exogenous latent ↔ observed predictor covariance(s): ",
+                    paste(built$auto_exog_covs, collapse = ", "),
+                    ". Without them these correlations would be fixed to 0."
+                ))
+            }
+            if (length(built$omitted_exog_covs) > 0L) {
+                notes <- c(notes, paste0(
+                    "<b>Caution (ordinal mode):</b> the model assumes zero correlation for ",
+                    paste(built$omitted_exog_covs, collapse = ", "),
+                    ". If these predictors are correlated, fit and path estimates may be biased."
                 ))
             }
 
@@ -510,7 +527,7 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 self$results$modMedTable$setVisible(FALSE)
                 self$results$modPlot$setVisible(FALSE)
                 self$results$modelInfo$setContent(private$.formatHtmlNotice(
-                    "AmosSEM v1.5.0 — Quick Start",
+                    "AmosSEM v1.5.1 — Quick Start",
                     paste0(
                         "<p style='margin:0;'>Build your model with zero-typing drag-and-drop on the left panel:</p>",
                         "<ul style='margin:6px 0 0 18px; padding:0;'>",
@@ -1583,6 +1600,15 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                     } else {
                         "Practical invariance criteria (Chen, 2007): ΔCFI ≥ -0.010 and ΔRMSEA ≤ +0.015 indicate invariance. Level 5 constrains structural regressions when present."
                     }
+                    bin_items <- attr(inv_df, "binary_items")
+                    if (length(bin_items) > 0L) {
+                        inv_note <- paste0(
+                            "Binary item(s) detected (", paste(vapply(bin_items, disp_v, character(1)), collapse = ", "),
+                            "). With one threshold per item, loadings, thresholds, and residual variances cannot be tested separately, ",
+                            "so they are constrained jointly. Practical criteria (Chen, 2007): ΔCFI ≥ -0.010 and ΔRMSEA ≤ +0.015."
+                        )
+                    }
+                    inv_note <- paste0(inv_note, " CFI and RMSEA are the ", attr(inv_df, "fit_type"), " versions at every level.")
                     self$results$invarianceTable$setNote("invRef", inv_note)
                 }
             }

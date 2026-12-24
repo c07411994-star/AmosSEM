@@ -71,21 +71,8 @@ amos_run_invariance <- function(
         }
     }
 
-    fits <- vector("list", length(levels_spec))
-    rows <- list()
-
-    get_fit_val <- function(fm, keys) {
-        for (k in keys) {
-            if (k %in% names(fm) && !is.na(fm[[k]])) {
-                return(as.numeric(fm[[k]]))
-            }
-        }
-        NA_real_
-    }
-
-    for (i in seq_along(levels_spec)) {
-        spec <- levels_spec[[i]]
-        fit <- tryCatch({
+    fit_level <- function(equal) {
+        tryCatch({
             args <- list(
                 model = syntax,
                 data = data,
@@ -98,15 +85,78 @@ amos_run_invariance <- function(
                 args$ordered <- TRUE
                 args$parameterization <- "theta"
             }
-            if (length(spec$equal) > 0L) {
-                args$group.equal <- spec$equal
-            }
+            if (length(equal) > 0L) args$group.equal <- equal
             suppressWarnings(do.call("sem", args, envir = asNamespace("lavaan")))
         }, error = function(e) NULL)
+    }
+    is_converged <- function(f) !is.null(f) && isTRUE(lavaan::lavInspect(f, "converged"))
 
-        fits[[i]] <- fit
+    # Binary indicators have one threshold, so loadings, thresholds, and residual variances
+    # cannot be separated across groups (Millsap & Yun-Tein, 2004; Wu & Estabrook, 2016).
+    # Test them jointly instead of reporting unidentified Scalar/Strict steps.
+    binary_items <- character(0)
+    if (isTRUE(ordered_arg)) {
+        base_fit <- fit_level(character(0))
+        ov_ord <- if (is.null(base_fit)) character(0) else {
+            tryCatch(lavaan::lavNames(base_fit, "ov.ord"), error = function(e) character(0))
+        }
+        ov_ord <- intersect(ov_ord, names(data))
+        binary_items <- ov_ord[vapply(ov_ord, function(v) {
+            length(unique(stats::na.omit(data[[v]]))) == 2L
+        }, logical(1))]
+        if (length(binary_items) > 0L) {
+            if (!isTRUE(has_latents) && isTRUE(has_regressions)) {
+                levels_spec <- levels_spec[c(1L, 2L, 4L)]
+                levels_spec[[3L]]$name <- "3. Equal Regressions + Thresholds + Residuals (joint; binary)"
+            } else {
+                joint <- c("loadings", "thresholds", "intercepts", "residuals")
+                levels_spec <- list(
+                    levels_spec[[1L]],
+                    list(name = "2. Joint (Loadings + Thresholds + Residuals; binary items)", equal = joint)
+                )
+                if (isTRUE(has_regressions)) {
+                    levels_spec[[3L]] <- list(
+                        name = "3. Structural (Equal Regressions)",
+                        equal = c(joint, "regressions")
+                    )
+                }
+            }
+        }
+    }
 
-        if (is.null(fit) || !isTRUE(lavaan::lavInspect(fit, "converged"))) {
+    fits <- lapply(levels_spec, function(spec) fit_level(spec$equal))
+    ok <- vapply(fits, is_converged, logical(1))
+    fms <- lapply(seq_along(fits), function(i) {
+        if (ok[i]) suppressWarnings(lavaan::fitMeasures(fits[[i]])) else numeric(0)
+    })
+
+    get_fit_val <- function(fm, keys) {
+        for (k in keys) {
+            if (k %in% names(fm) && !is.na(fm[[k]])) {
+                return(as.numeric(fm[[k]]))
+            }
+        }
+        NA_real_
+    }
+    # Use one version of CFI/RMSEA for the whole table: a change between, e.g., a robust CFI
+    # and a scaled CFI is not a valid delta. Prefer robust, then scaled, then unscaled.
+    pick_type <- function() {
+        for (sfx in c(".robust", ".scaled", "")) {
+            avail <- vapply(fms[ok], function(fm) {
+                !is.na(get_fit_val(fm, paste0("cfi", sfx))) && !is.na(get_fit_val(fm, paste0("rmsea", sfx)))
+            }, logical(1))
+            if (length(avail) > 0L && all(avail)) return(sfx)
+        }
+        ""
+    }
+    fit_sfx <- pick_type()
+
+    rows <- list()
+    for (i in seq_along(levels_spec)) {
+        spec <- levels_spec[[i]]
+        fit <- fits[[i]]
+
+        if (!ok[i]) {
             rows[[i]] <- data.frame(
                 model = spec$name,
                 chisq = NA_real_, df = NA_integer_,
@@ -119,11 +169,11 @@ amos_run_invariance <- function(
             next
         }
 
-        fm <- lavaan::fitMeasures(fit)
+        fm <- fms[[i]]
         chisq <- get_fit_val(fm, c("chisq.scaled", "chisq"))
         df_val <- as.integer(round(get_fit_val(fm, c("df.scaled", "df"))))
-        cfi <- get_fit_val(fm, c("cfi.robust", "cfi.scaled", "cfi"))
-        rmsea <- get_fit_val(fm, c("rmsea.robust", "rmsea.scaled", "rmsea"))
+        cfi <- get_fit_val(fm, paste0("cfi", fit_sfx))
+        rmsea <- get_fit_val(fm, paste0("rmsea", fit_sfx))
         srmr <- get_fit_val(fm, c("srmr"))
 
         d_chisq <- NA_real_
@@ -134,7 +184,7 @@ amos_run_invariance <- function(
         verdict <- "Baseline"
 
         if (i > 1L) {
-            if (is.null(fits[[i - 1L]]) || !isTRUE(lavaan::lavInspect(fits[[i - 1L]], "converged"))) {
+            if (!ok[i - 1L]) {
                 verdict <- "Previous level did not converge"
             } else {
                 prev_row <- rows[[i - 1L]]
@@ -208,5 +258,8 @@ amos_run_invariance <- function(
         )
     }
 
-    do.call(rbind, rows)
+    res <- do.call(rbind, rows)
+    attr(res, "fit_type") <- switch(fit_sfx, .robust = "robust", .scaled = "scaled", "unscaled")
+    attr(res, "binary_items") <- binary_items
+    res
 }

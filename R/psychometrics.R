@@ -730,7 +730,8 @@ amos_classify_mediation <- function(direct_row, ind_row, total_row = NULL, ci_us
     }
 
     pct_med <- NA_real_
-    if (!is.na(ind_est) && !is.na(tot_est) && abs(tot_est) > 1e-8 && (ind_est * tot_est > 0)) {
+    # Report a proportion only when the indirect effect itself is supported
+    if (isTRUE(ind_sig) && !is.na(ind_est) && !is.na(tot_est) && abs(tot_est) > 1e-8 && (ind_est * tot_est > 0)) {
         pct_med <- 100 * (ind_est / tot_est)
     }
 
@@ -793,6 +794,16 @@ amos_generate_apa <- function(
         if (is.null(x) || is.na(x)) return("NA")
         sprintf("%.2f", x)
     }
+    # Unstandardized effects: 3 decimals, more when the value would otherwise show as 0.000
+    fmt_b <- function(x) {
+        if (is.null(x) || is.na(x)) return("NA")
+        ax <- abs(x)
+        if (ax > 0 && ax < 0.0005) {
+            if (ax < 0.00005) return(sprintf("%.2e", x))
+            return(sprintf("%.5f", x))
+        }
+        sprintf("%.3f", x)
+    }
     fmt_var <- function(nm) {
         s <- as.character(nm)[1L]
         if (!is.null(display_map) && length(display_map) > 0L && (s %in% names(display_map))) {
@@ -816,15 +827,21 @@ amos_generate_apa <- function(
     }
 
     fit_eval <- "acceptable"
+    fit_caveat <- ""
     if (!is.na(fit_vals$cfi) && !is.na(fit_vals$rmsea)) {
-        if (fit_vals$cfi >= 0.95 && fit_vals$rmsea <= 0.06 &&
-            (is.na(fit_vals$srmr) || fit_vals$srmr <= 0.08)) {
+        tli_val <- if (is.null(fit_vals$tli)) NA_real_ else fit_vals$tli
+        srmr_ok <- is.na(fit_vals$srmr) || fit_vals$srmr <= 0.08
+        if (fit_vals$cfi >= 0.95 && (is.na(tli_val) || tli_val >= 0.95) && fit_vals$rmsea <= 0.06 && srmr_ok) {
             fit_eval <- "good"
-        } else if (fit_vals$cfi >= 0.90 && fit_vals$rmsea <= 0.08) {
+        } else if (fit_vals$cfi >= 0.90 && (is.na(tli_val) || tli_val >= 0.90) && fit_vals$rmsea <= 0.08 && srmr_ok) {
             fit_eval <- "acceptable"
+            fit_caveat <- " This meets the lenient cutoffs (CFI/TLI &ge; .90, RMSEA/SRMR &le; .08) but not all conventional good-fit benchmarks (CFI/TLI &ge; .95, RMSEA &le; .06)."
         } else {
             fit_eval <- "marginal / below recommended thresholds"
         }
+    }
+    if (!is.na(df_int) && df_int > 0L && df_int <= 2L) {
+        fit_caveat <- paste0(fit_caveat, " With so few degrees of freedom, RMSEA and TLI are unstable and should be interpreted cautiously (Kenny et al., 2015).")
     }
 
     miss_txt <- switch(
@@ -847,7 +864,7 @@ amos_generate_apa <- function(
             if (!is.na(fit_vals$rmsea_lo) && !is.na(fit_vals$rmsea_hi)) {
                 paste0(" (90% CI [", fmt_d3(fit_vals$rmsea_lo), ", ", fmt_d3(fit_vals$rmsea_hi), "])")
             } else "",
-            ", SRMR = ", fmt_d3(fit_vals$srmr), "."
+            ", SRMR = ", fmt_d3(fit_vals$srmr), ".", fit_caveat
         )
     }
 
@@ -914,7 +931,7 @@ amos_generate_apa <- function(
                 paste0(
                     rhs_disp, " &rarr; ", lhs_disp,
                     " (&beta; = ", fmt_d3(sig_reg$std.all[i]),
-                    ", <i>B</i> = ", fmt_d2(sig_reg$est[i]),
+                    ", <i>B</i> = ", fmt_b(sig_reg$est[i]),
                     ", ", fmt_p(sig_reg$pvalue[i]), ")"
                 )
             }, character(1))
@@ -936,16 +953,20 @@ amos_generate_apa <- function(
                     paste0(" [", spec$med_class[i], "]")
                 } else ""
                 beta_txt <- if (("std_all" %in% names(spec)) && !is.na(spec$std_all[i])) {
-                    paste0(", &beta; = ", fmt_d3(spec$std_all[i]))
+                    std_ci <- if (all(c("std_ci_lower", "std_ci_upper") %in% names(spec)) &&
+                        !is.na(spec$std_ci_lower[i]) && !is.na(spec$std_ci_upper[i])) {
+                        paste0(", ", ci_lvl_txt, "% CI [", fmt_d3(spec$std_ci_lower[i]), ", ", fmt_d3(spec$std_ci_upper[i]), "]")
+                    } else ""
+                    paste0("; &beta; = ", fmt_d3(spec$std_all[i]), std_ci)
                 } else ""
                 pct_txt <- if (("pct_mediated" %in% names(spec)) && !is.na(spec$pct_mediated[i]) && is.finite(spec$pct_mediated[i])) {
                     sprintf(", %.1f%% mediated", as.numeric(spec$pct_mediated[i]))
                 } else ""
                 paste0(
                     spec$pathDesc[i],
-                    " (<i>B</i> = ", fmt_d2(spec$est[i]),
+                    " (<i>B</i> = ", fmt_b(spec$est[i]),
+                    ", ", ci_lvl_txt, "% CI [", fmt_b(spec$ci_lower[i]), ", ", fmt_b(spec$ci_upper[i]), "]",
                     beta_txt,
-                    ", ", ci_lvl_txt, "% CI [", fmt_d2(spec$ci_lower[i]), ", ", fmt_d2(spec$ci_upper[i]), "]",
                     pct_txt, ")",
                     cls
                 )
@@ -969,7 +990,7 @@ amos_generate_apa <- function(
                 verb <- if (is_sig_int) "significantly moderated" else "did not significantly moderate"
                 paste0(
                     mods_u$moderator[i], " ", verb, " ", mods_u$path_label[i],
-                    " (interaction <i>B</i> = ", fmt_d2(mods_u$int_est[i]),
+                    " (interaction <i>B</i> = ", fmt_b(mods_u$int_est[i]),
                     ", <i>z</i> = ", fmt_d2(mods_u$int_z[i]),
                     ", ", fmt_p(mods_u$int_p[i]), ")"
                 )
@@ -990,8 +1011,8 @@ amos_generate_apa <- function(
             est_lbl <- if (grepl("^Dual-Stage", modmed_df$stage[i])) "est" else "IMM"
             paste0(
                 modmed_df$med_path[i], " by ", modmed_df$moderator[i],
-                " [", modmed_df$stage[i], "]: ", est_lbl, " = ", fmt_d3(modmed_df$imm[i]),
-                ", ", ci_lvl_txt, "% CI [", fmt_d3(modmed_df$ci_lower[i]), ", ", fmt_d3(modmed_df$ci_upper[i]), "], ",
+                " [", modmed_df$stage[i], "]: ", est_lbl, " = ", fmt_b(modmed_df$imm[i]),
+                ", ", ci_lvl_txt, "% CI [", fmt_b(modmed_df$ci_lower[i]), ", ", fmt_b(modmed_df$ci_upper[i]), "], ",
                 fmt_p(modmed_df$pvalue[i])
             )
         }, character(1))
