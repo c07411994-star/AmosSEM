@@ -4,8 +4,8 @@ name: AmosSEM
 version: 1.5.1
 jms: '1.0'
 authors:
-  - AmosSEM Contributors
-maintainer: AmosSEM Contributors <c07411994@gmail.com>
+  - Jing-Fu Lin
+maintainer: Jing-Fu Lin <c07411994@gmail.com>
 date: '2026-12-24'
 type: R
 description: >-

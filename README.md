@@ -168,3 +168,9 @@ GitHub Actions CI（[`.github/workflows/r-check.yml`](.github/workflows/r-check.
 ```r
 source("tests/test_amossem.R")
 ```
+
+---
+
+## 作者
+
+林敬馥（Jing-Fu Lin）
