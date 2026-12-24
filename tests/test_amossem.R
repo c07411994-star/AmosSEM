@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM v1.4.1: Comprehensive Verification Test Suite (run with R + lavaan)
+# AmosSEM v1.4.2: Comprehensive Verification Test Suite (run with R + lavaan)
 # Tests:
 #   1. Model syntax builder + automatic mediation + 2nd-order CFA syntax
 #   2. Full SEM + Mediation + Standardized CIs + Zhao et al. (2010) classification
@@ -16,6 +16,7 @@
 #  10. Real jmvcore End-to-End Integration (10a-10f incl. pure observed path model)
 #  11. v1.4.0 One-Step Mediation (Simple, Parallel M1~~M2, Serial, Direct-Omitted,
 #      Bootstrap, +Moderation+Controls, Observed Invariance, CJK Collisions, Saturated APA)
+#  12. v1.4.2 Parallel Bootstrap Acceleration, iseed Reproducibility & Smart Fit Cache
 # ==============================================================================
 
 source("R/model_builder.R")
@@ -25,6 +26,7 @@ source("R/mediation.R")
 source("R/moderation.R")
 source("R/controls.R")
 source("R/amos_diagram.R")
+source("R/performance.R")
 
 stopifnot(requireNamespace("lavaan", quietly = TRUE))
 
@@ -890,7 +892,117 @@ if (has_jmv && has_pkg) {
     stopifnot(grepl("Bootstrap", res_11g$modelInfo$content))
     cat("  [11g] OK\n")
 
-    cat("[PASS] Test 11 passed.\n\n=== ALL 11 AmosSEM v1.4.1 TESTS PASSED SUCCESSFULLY! ===\n")
+    cat("[PASS] Test 11 passed.\n")
+
+    cat("\n[Test 12] v1.4.2 Parallel Bootstrap Acceleration, iseed Reproducibility & Smart Fit Cache...\n")
+
+    # 12a. Unit tests for amos_resolve_parallel()
+    p_off <- amos_resolve_parallel(use_parallel = FALSE, req_cores = 0L)
+    stopifnot(identical(p_off$parallel, "no") && identical(p_off$ncpus, 1L))
+    p_one <- amos_resolve_parallel(use_parallel = TRUE, req_cores = 1L)
+    stopifnot(identical(p_one$parallel, "no") && identical(p_one$ncpus, 1L))
+    p_auto <- amos_resolve_parallel(use_parallel = TRUE, req_cores = 0L)
+    stopifnot(p_auto$ncpus >= 1L && p_auto$ncpus <= p_auto$max_cpu)
+    p_clamp <- amos_resolve_parallel(use_parallel = TRUE, req_cores = 999L)
+    stopifnot(p_clamp$ncpus >= 1L && p_clamp$ncpus <= p_clamp$max_cpu)
+    if (p_clamp$max_cpu > 1L) {
+        stopifnot(!is.null(p_clamp$note) && grepl("exceeds safe limit", p_clamp$note))
+    }
+    cat(sprintf("  [12a] OK (detected=%d, max_cpu=%d, auto=%s/%d)\n", p_auto$detected, p_auto$max_cpu, p_auto$parallel, p_auto$ncpus))
+
+    # 12b. Parallel bootstrap + exact reproducibility via iseed
+    AmosSEM:::amos_fit_cache_clear()
+    res_12b1 <- AmosSEM::amossem(
+        data = demo_df,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("s1", "e1", "p1"),
+        mediations = list(list(predictor = list("s1"), mediator = list("e1"), outcome = list("p1"))),
+        medBootstrap = TRUE,
+        bootSamples = 100L,
+        bootSeed = 1234L,
+        bootParallel = TRUE,
+        bootCores = 0L
+    )
+    stopifnot(res_12b1$indirectTable$rowCount >= 3L)
+    stopifnot(grepl("Bootstrap", res_12b1$modelInfo$content))
+
+    AmosSEM:::amos_fit_cache_clear()
+    res_12b2 <- AmosSEM::amossem(
+        data = demo_df,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("s1", "e1", "p1"),
+        mediations = list(list(predictor = list("s1"), mediator = list("e1"), outcome = list("p1"))),
+        medBootstrap = TRUE,
+        bootSamples = 100L,
+        bootSeed = 1234L,
+        bootParallel = TRUE,
+        bootCores = 0L
+    )
+    ci_diff_12b <- max(abs(res_12b1$indirectTable$asDF$ci_lower - res_12b2$indirectTable$asDF$ci_lower), na.rm = TRUE)
+    stopifnot(is.finite(ci_diff_12b) && ci_diff_12b < 1e-10)
+    cat(sprintf("  [12b] OK (max CI diff = %.2e)\n", ci_diff_12b))
+
+    # 12c. Smart fit cache HIT (change diagramTheme, bootCiType, ciLevel, showNormality only)
+    res_12c <- AmosSEM::amossem(
+        data = demo_df,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("s1", "e1", "p1"),
+        mediations = list(list(predictor = list("s1"), mediator = list("e1"), outcome = list("p1"))),
+        medBootstrap = TRUE,
+        bootSamples = 100L,
+        bootSeed = 1234L,
+        bootParallel = TRUE,
+        bootCores = 0L,
+        diagramTheme = "modern",
+        bootCiType = "bca.simple",
+        ciLevel = 90,
+        showNormality = TRUE
+    )
+    stopifnot(grepl("cached", res_12c$modelInfo$content, ignore.case = TRUE))
+    stopifnot(identical(res_12c$indirectTable$getColumn("ci_lower")$superTitle, "90% CI"))
+    stopifnot(res_12c$normalityTable$rowCount > 0L)
+    cat("  [12c] OK\n")
+
+    # 12d. Smart fit cache INVALIDATION (change bootSamples 100 -> 110)
+    res_12d <- AmosSEM::amossem(
+        data = demo_df,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("s1", "e1", "p1"),
+        mediations = list(list(predictor = list("s1"), mediator = list("e1"), outcome = list("p1"))),
+        medBootstrap = TRUE,
+        bootSamples = 110L,
+        bootSeed = 1234L,
+        bootParallel = TRUE,
+        bootCores = 0L
+    )
+    stopifnot(!grepl("cached", res_12d$modelInfo$content, ignore.case = TRUE))
+    cat("  [12d] OK\n")
+
+    # 12e. Random seed (bootSeed = 0L) must bypass fit cache
+    res_12e1 <- AmosSEM::amossem(
+        data = demo_df,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("s1", "e1", "p1"),
+        mediations = list(list(predictor = list("s1"), mediator = list("e1"), outcome = list("p1"))),
+        medBootstrap = TRUE,
+        bootSamples = 100L,
+        bootSeed = 0L,
+        bootParallel = FALSE
+    )
+    res_12e2 <- AmosSEM::amossem(
+        data = demo_df,
+        factors = list(list(label = "F1", vars = NULL)),
+        obsVars = c("s1", "e1", "p1"),
+        mediations = list(list(predictor = list("s1"), mediator = list("e1"), outcome = list("p1"))),
+        medBootstrap = TRUE,
+        bootSamples = 100L,
+        bootSeed = 0L,
+        bootParallel = FALSE
+    )
+    stopifnot(!grepl("cached", res_12e2$modelInfo$content, ignore.case = TRUE))
+    cat("  [12e] OK\n")
+
+    cat("[PASS] Test 12 passed.\n\n=== ALL 12 AmosSEM v1.4.2 TESTS PASSED SUCCESSFULLY! ===\n")
 } else {
-    cat("[SKIP] Tests 10-11 skipped (jmvcore or installed AmosSEM package not available locally).\n")
+    cat("[SKIP] Tests 10-12 skipped (jmvcore or installed AmosSEM package not available locally).\n")
 }

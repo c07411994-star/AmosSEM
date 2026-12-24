@@ -1,7 +1,7 @@
 ---
 title: AmosSEM
 name: AmosSEM
-version: 1.4.1
+version: 1.4.2
 jms: '1.0'
 authors:
   - AmosSEM Contributors
@@ -19,10 +19,12 @@ description: >-
   W with auto-centering, product indicators, binary moderators, delta-method
   simple slopes, Hayes IMM moderated mediation, and interaction plots),
   one-click control variables (auto dummy coding, target routing, and exogenous
-  latent covariances), CR/AVE/alpha/Fornell-Larcker/HTMT psychometrics, Mardia
-  normality & Mahalanobis outlier diagnostics, multi-group invariance testing
-  (latent & observed path), modification indices, APA 7th draft summary, and
-  pure-R AMOS-style path diagrams.
+  latent covariances), multi-core parallel bootstrap acceleration with
+  reproducible iseed and smart in-memory model-fit caching,
+  CR/AVE/alpha/Fornell-Larcker/HTMT psychometrics, Mardia normality &
+  Mahalanobis outlier diagnostics, multi-group invariance testing (latent &
+  observed path), modification indices, APA 7th draft summary, and pure-R
+  AMOS-style path diagrams.
 analyses:
   - title: AMOS-Style SEM
     name: amossem

@@ -1,5 +1,5 @@
 # ==============================================================================
-# AmosSEM: Main jamovi Analysis Implementation (R6 Class) — v1.4.1
+# AmosSEM: Main jamovi Analysis Implementation (R6 Class) — v1.4.2
 # ==============================================================================
 
 amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
@@ -383,7 +383,7 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 self$results$modMedTable$setVisible(FALSE)
                 self$results$modPlot$setVisible(FALSE)
                 self$results$modelInfo$setContent(private$.formatHtmlNotice(
-                    "AmosSEM v1.4.1 — Quick Start",
+                    "AmosSEM v1.4.2 — Quick Start",
                     paste0(
                         "<p style='margin:0;'>Build your model with zero-typing drag-and-drop on the left panel:</p>",
                         "<ul style='margin:6px 0 0 18px; padding:0;'>",
@@ -498,12 +498,27 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 lav_args$ordered <- TRUE
             }
 
+            par_cfg <- if (identical(se_opt, "bootstrap")) {
+                amos_resolve_parallel(isTRUE(opts$bootParallel), opts$bootCores)
+            } else {
+                list(parallel = "no", ncpus = 1L, detected = 1L, max_cpu = 1L, auto = FALSE, note = NULL)
+            }
+            if (!is.null(par_cfg$note)) {
+                notes <- c(notes, par_cfg$note)
+            }
+            seed_int <- if (!is.null(opts$bootSeed)) suppressWarnings(as.integer(opts$bootSeed)) else 0L
+            if (length(seed_int) != 1L || is.na(seed_int)) seed_int <- 0L
+
             # When seType == "default", omit `se` so lavaan selects the estimator's native SE
             if (identical(se_opt, "bootstrap")) {
                 lav_args$se <- "bootstrap"
                 lav_args$bootstrap <- as.integer(opts$bootSamples)
-                if (!is.null(opts$bootSeed) && as.integer(opts$bootSeed) > 0L) {
-                    set.seed(as.integer(opts$bootSeed))
+                if (!identical(par_cfg$parallel, "no") && par_cfg$ncpus > 1L) {
+                    lav_args$parallel <- par_cfg$parallel
+                    lav_args$ncpus <- as.integer(par_cfg$ncpus)
+                }
+                if (seed_int > 0L) {
+                    lav_args$iseed <- seed_int
                 }
             } else if (!identical(se_opt, "default")) {
                 lav_args$se <- se_opt
@@ -525,40 +540,125 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 }
             }
 
-            if (identical(se_opt, "bootstrap")) {
-                private$.checkpoint()
-            }
+            cache_key <- list(
+                syntax      = built$syntax,
+                estimator   = estimator,
+                missing     = missing_opt,
+                std_lv      = isTRUE(opts$stdLv),
+                ordered     = treat_ordered,
+                se          = se_opt,
+                bootstrap   = if (identical(se_opt, "bootstrap")) as.integer(opts$bootSamples) else 0L,
+                iseed       = if (identical(se_opt, "bootstrap")) seed_int else 0L,
+                parallel    = par_cfg$parallel,
+                ncpus       = as.integer(par_cfg$ncpus),
+                group       = if (has_group) group_var else "",
+                group_equal = if (has_group) opts$groupEqual else "none",
+                df          = df
+            )
+            allow_cache <- !(identical(se_opt, "bootstrap") && (is.na(seed_int) || seed_int <= 0L))
+            cached_hit <- if (allow_cache) amos_fit_cache_get(cache_key) else NULL
 
-            # Fit model via lavaan::sem
+            par_used <- list(parallel = par_cfg$parallel, ncpus = as.integer(par_cfg$ncpus))
+            fallback_note <- NULL
             warn_msgs <- character(0)
-            fit <- tryCatch({
-                withCallingHandlers(
-                    do.call(lavaan::sem, lav_args),
-                    warning = function(w) {
-                        warn_msgs <<- c(warn_msgs, conditionMessage(w))
-                        invokeRestart("muffleWarning")
-                    }
-                )
-            }, error = function(e) {
-                self$results$modelInfo$setContent(private$.formatHtmlNotice(
-                    "Model Estimation Error",
-                    paste0(
-                        "<p style='margin:0;'><code>lavaan</code> could not estimate the model:</p>",
-                        "<pre style='margin:6px 0 0 0; white-space:pre-wrap; font-size:12px;'>",
-                        conditionMessage(e),
-                        "</pre>"
-                    ),
-                    tone = "error"
-                ))
-                NULL
-            })
+            fit_elapsed <- 0
+            fit_cached <- FALSE
 
-            if (is.null(fit)) {
-                self$results$indirectTable$setVisible(FALSE)
-                self$results$simpleSlopesTable$setVisible(FALSE)
-                self$results$modMedTable$setVisible(FALSE)
-                self$results$modPlot$setVisible(FALSE)
-                return()
+            if (!is.null(cached_hit)) {
+                fit <- cached_hit$fit
+                warn_msgs <- cached_hit$warn_msgs
+                par_used <- cached_hit$par_used
+                fit_elapsed <- cached_hit$elapsed
+                fallback_note <- cached_hit$fallback_note
+                fit_cached <- TRUE
+                if (!is.null(fallback_note)) {
+                    notes <- c(notes, fallback_note)
+                }
+            } else {
+                if (identical(se_opt, "bootstrap")) {
+                    private$.checkpoint()
+                    if (identical(par_cfg$parallel, "no") && seed_int > 0L) {
+                        set.seed(seed_int)
+                    }
+                }
+
+                # Fit model via lavaan::sem (with safe serial fallback for parallel bootstrap)
+                t0 <- proc.time()[["elapsed"]]
+                err_msg <- NULL
+                fit <- tryCatch({
+                    withCallingHandlers(
+                        do.call(lavaan::sem, lav_args),
+                        warning = function(w) {
+                            warn_msgs <<- c(warn_msgs, conditionMessage(w))
+                            invokeRestart("muffleWarning")
+                        }
+                    )
+                }, error = function(e) {
+                    err_msg <<- conditionMessage(e)
+                    NULL
+                })
+
+                if (is.null(fit) && identical(se_opt, "bootstrap") && !identical(par_cfg$parallel, "no")) {
+                    par_err_msg <- if (!is.null(err_msg)) err_msg else "unknown parallel error"
+                    warn_msgs <- character(0)
+                    err_msg <- NULL
+                    lav_args_serial <- lav_args
+                    lav_args_serial$parallel <- "no"
+                    lav_args_serial$ncpus <- 1L
+                    if (seed_int > 0L) {
+                        set.seed(seed_int)
+                    }
+                    fit <- tryCatch({
+                        withCallingHandlers(
+                            do.call(lavaan::sem, lav_args_serial),
+                            warning = function(w) {
+                                warn_msgs <<- c(warn_msgs, conditionMessage(w))
+                                invokeRestart("muffleWarning")
+                            }
+                        )
+                    }, error = function(e) {
+                        err_msg <<- conditionMessage(e)
+                        NULL
+                    })
+                    if (!is.null(fit)) {
+                        par_used <- list(parallel = "no", ncpus = 1L)
+                        fallback_note <- paste0(
+                            "Parallel bootstrap (", par_cfg$parallel, ", ", par_cfg$ncpus,
+                            " cores) fell back to single-core execution: ", par_err_msg
+                        )
+                        notes <- c(notes, fallback_note)
+                    }
+                }
+
+                fit_elapsed <- max(0, proc.time()[["elapsed"]] - t0)
+
+                if (is.null(fit)) {
+                    self$results$modelInfo$setContent(private$.formatHtmlNotice(
+                        "Model Estimation Error",
+                        paste0(
+                            "<p style='margin:0;'><code>lavaan</code> could not estimate the model:</p>",
+                            "<pre style='margin:6px 0 0 0; white-space:pre-wrap; font-size:12px;'>",
+                            if (!is.null(err_msg)) err_msg else "Unknown estimation error",
+                            "</pre>"
+                        ),
+                        tone = "error"
+                    ))
+                    self$results$indirectTable$setVisible(FALSE)
+                    self$results$simpleSlopesTable$setVisible(FALSE)
+                    self$results$modMedTable$setVisible(FALSE)
+                    self$results$modPlot$setVisible(FALSE)
+                    return()
+                }
+
+                if (allow_cache) {
+                    amos_fit_cache_set(cache_key, list(
+                        fit           = fit,
+                        warn_msgs     = warn_msgs,
+                        par_used      = par_used,
+                        elapsed       = fit_elapsed,
+                        fallback_note = fallback_note
+                    ))
+                }
             }
 
             # --- Extract parameter estimates + standardized CIs safely ---
@@ -587,11 +687,14 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
             if (!("group" %in% names(pe_raw))) pe_raw$group <- 1L
             if (!("label" %in% names(pe_raw))) pe_raw$label <- ""
 
-            # Safely merge standardizedSolution CIs by composite key
-            std_sol <- tryCatch(
-                suppressWarnings(lavaan::standardizedSolution(fit, ci = TRUE, level = opts$ciLevel / 100)),
-                error = function(e) NULL
-            )
+            # Safely merge standardizedSolution CIs by composite key (skip when unused)
+            need_std_ci <- isTRUE(opts$showEstimates) || any(pe_raw$op == ":=")
+            std_sol <- if (need_std_ci) {
+                tryCatch(
+                    suppressWarnings(lavaan::standardizedSolution(fit, ci = TRUE, level = opts$ciLevel / 100)),
+                    error = function(e) NULL
+                )
+            } else NULL
             pe_raw$std.ci.lower <- NA_real_
             pe_raw$std.ci.upper <- NA_real_
             if (!is.null(std_sol) && nrow(std_sol) > 0L &&
@@ -634,14 +737,22 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
             }
 
             se_desc <- if (identical(se_opt, "bootstrap")) {
-                seed_txt <- if (!is.null(opts$bootSeed) && as.integer(opts$bootSeed) > 0L) {
-                    paste0(", seed=", as.integer(opts$bootSeed))
-                } else ""
-                paste0("Bootstrap (B = ", opts$bootSamples, ", ", opts$bootCiType, " ", opts$ciLevel, "% CI", seed_txt, ")")
+                seed_txt <- if (seed_int > 0L) paste0(", seed=", seed_int) else ""
+                core_txt <- if (!identical(par_used$parallel, "no") && par_used$ncpus > 1L) {
+                    paste0(", parallel: ", par_used$ncpus, " cores [", par_used$parallel, "]")
+                } else {
+                    ", 1 core"
+                }
+                time_txt <- if (fit_cached) {
+                    ", cached"
+                } else {
+                    sprintf(", %.1fs", fit_elapsed)
+                }
+                paste0("Bootstrap (B = ", opts$bootSamples, ", ", opts$bootCiType, " ", opts$ciLevel, "% CI", seed_txt, core_txt, time_txt, ")")
             } else if (identical(se_opt, "default")) {
-                paste0("Automatic (", estimator, " default)")
+                paste0("Automatic (", estimator, " default)", if (fit_cached) " (cached)" else "")
             } else {
-                se_opt
+                paste0(se_opt, if (fit_cached) " (cached)" else "")
             }
 
             model_type_lbl <- if (!has_latents) {
@@ -1040,10 +1151,13 @@ amossemClass <- if (requireNamespace("jmvcore", quietly = TRUE)) R6::R6Class(
                 ind_summary_df <- do.call(rbind, ind_list)
 
                 if (ci_used) {
+                    core_suffix <- if (!identical(par_used$parallel, "no") && par_used$ncpus > 1L) {
+                        paste0(", ", par_used$ncpus, " cores")
+                    } else ""
                     self$results$indirectTable$setNote(
                         "bootNote",
                         paste0("Confidence intervals computed via ", opts$bootSamples,
-                               " bootstrap samples (", opts$bootCiType, "). ",
+                               " bootstrap samples (", opts$bootCiType, core_suffix, "). ",
                                "Classification follows Zhao, Lynch, & Chen (2010) evaluated on bootstrap CIs excluding 0.")
                     )
                 } else {

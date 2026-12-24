@@ -2,7 +2,7 @@
 name: amossem
 title: AMOS-Style SEM
 menuGroup: AmosSEM
-version: '1.4.1'
+version: '1.4.2'
 jas: '1.2'
 
 options:
@@ -329,6 +329,18 @@ options:
     min: 0
     max: 999999
     default: 1234
+
+  - name: bootParallel
+    title: Parallel Multi-Core Speedup
+    type: Bool
+    default: true
+
+  - name: bootCores
+    title: CPU Cores (0 = Auto)
+    type: Integer
+    min: 0
+    max: 64
+    default: 0
 
   - name: ciLevel
     title: Confidence Level (%)

@@ -1,11 +1,15 @@
-# AmosSEM v1.4.1 — AMOS-Style Structural Equation Modeling for jamovi
+# AmosSEM v1.4.2 — AMOS-Style Structural Equation Modeling for jamovi
 
-**AmosSEM** 是一套專為 **jamovi** 設計、以 **R (`lavaan`)** 為核心的 **AMOS 風格結構方程模型（SEM / Path Analysis / CFA）模組**。借鏡 `pathj` 最順手的「拖拉式路徑建構」，並內建 **無腦一步驟中介分析（One-Step Mediation `X → M → Y`）**、**無腦一步驟調節分析（One-Step Moderation `X → Y by W`）** 與 **一鍵控制變項（Control Variables / Covariates）**，同時以純 R + `lavaan` 實作完整信效度、常態／離群值診斷、多群組恆等性、**AMOS 風格路徑圖** 與 APA 7th 摘要草稿，無需安裝 `semPlot` 或 `semTools`。
+**AmosSEM** 是一套專為 **jamovi** 設計、以 **R (`lavaan`)** 為核心的 **AMOS 風格結構方程模型（SEM / Path Analysis / CFA）模組**。借鏡 `pathj` 最順手的「拖拉式路徑建構」，並內建 **無腦一步驟中介分析（One-Step Mediation `X → M → Y`）**、**無腦一步驟調節分析（One-Step Moderation `X → Y by W`）** 與 **一鍵控制變項（Control Variables / Covariates）**，同時以純 R + `lavaan` 實作完整信效度、常態／離群值診斷、多群組恆等性、**多核心 Bootstrap 平行加速與智慧結果快取**、**AMOS 風格路徑圖** 與 APA 7th 摘要草稿，無需安裝 `semPlot` 或 `semTools`。
 
 ---
 
-## v1.4.1 介面防出血優化 ＋ v1.4.0 重大更新：無腦一步驟中介（`X → M → Y`）與 `jus: '3.0'` 供應器修復
+## v1.4.2 多核心 Bootstrap 平行加速與智慧快取 ＋ v1.4.1 防出血優化 ＋ v1.4.0 一步驟中介
 
+- **v1.4.2 多核心 Bootstrap 平行加速與智慧結果快取（Performance Boost）**：
+  - **預設開啟多核心平行加速（`Parallel Multi-Core Speedup`）**：突破 CRAN `lavaan` 預設僅使用 2 核心的限制，Auto 模式（`CPU Cores = 0`）自動依系統偵測核心數啟用「總核心數 − 1」（macOS/Linux 使用 `multicore`、Windows 使用 `snow`；自動安全限幅避免超過 `lavaan` 上限）。
+  - **完全可重現（`iseed`）與自動單核心降級**：平行模式下自動透過 `lavaan` 的 `iseed` 確保每次重跑信賴區間一致（`bootSeed = 0` 則保持隨機且跳過快取）；若環境不支援平行運算，會自動無痛降級為單核心執行並顯示提示。
+  - **智慧記憶體模型快取（Smart Fit Cache）**：以精確模型／資料／設定複合鍵快取最近 2 筆估計結果；跑完 Bootstrap 後切換路徑圖樣式、`CI Type`（`perc`/`bca.simple`/`norm`）、`CI %` 或勾選常態／離群值／殘差診斷皆**瞬間秒開免重算**，且 `modelInfo` 會直接顯示核心數、耗時或 `cached` 標記。
 - **v1.4.1 版面防出血優化（Zero-Overflow UI）**：
   - 將 **`2. One-Step Mediation`**、**`3. One-Step Moderation`**、**`6. Estimation & Bootstrap`** 與 **`8. AMOS Path Diagram`** 中含下拉選單的過寬雙欄改為單欄垂直堆疊，並精簡全部選項、勾選框與下拉選單文字及數字框寬度，讓所有區塊都完整留在 jamovi 預設左側面板可視寬度內，不再水平裁切出血。
 - **全新「2. One-Step Mediation (`X → M → Y`)」無腦一步驟中介面板**：
@@ -34,7 +38,7 @@
 
 ---
 
-## 核心使用者體驗亮點（v1.2.0 – v1.4.1）
+## 核心使用者體驗亮點（v1.2.0 – v1.4.2）
 
 1. **借鏡 `pathj` 的零打字拖拉建模（Zero-Typing Drag & Drop）**
    - 定義好 **Latent Variables**（及選填的 **Observed Variables**）後，右側 **1. Structural Paths (`Outcome ← Predictors`)**、**2. One-Step Mediation (`X → M → Y`)**、**3. One-Step Moderation (`X → Y by W`)** 與 **4. Covariances (`Select Pairs`)** 自動帶出所有因素與變項，直接拖拉或點選 `→` 即可，免手動打字。
@@ -46,11 +50,12 @@
 
 ---
 
-## 對標評測：IBM SPSS AMOS vs `jmv::cfa` vs `pathj` / `SEMLj` vs `AmosSEM v1.4.1`
+## 對標評測：IBM SPSS AMOS vs `jmv::cfa` vs `pathj` / `SEMLj` vs `AmosSEM v1.4.2`
 
-| 功能維度 | IBM SPSS AMOS | jamovi `jmv::cfa` | `pathj` / `SEMLj` | **AmosSEM v1.4.1** |
+| 功能維度 | IBM SPSS AMOS | jamovi `jmv::cfa` | `pathj` / `SEMLj` | **AmosSEM v1.4.2** |
 | :--- | :---: | :---: | :---: | :---: |
 | 一步驟中介分析（`X → M → Y`） | 手動拉線＋寫估計式 | ❌ | ⚠️ 需手動拉兩段並寫語法 | ✅ **拖拉 `X, M(多), Y` 一步自動完成**（含平行 `M1 ~~ M2`＋1-click Bootstrap＋Zhao 分類） |
+| Bootstrap 多核心加速與快取 | ❌（單核心） | ❌ | ⚠️ 僅預設 2 核平行、無快取 | ✅ **Auto 總核心−1 平行＋`iseed` 可重現＋智慧快取免重算** |
 | 一鍵控制變項（Covariates） | 手動拉箭頭 | ❌ | 手動逐條設定 | ✅ **拖入一欄自動套用**（含自動虛擬編碼＋圖表一鍵隱藏） |
 | 路徑建構操作 | 畫布拖拉 | 表單（僅 CFA） | 拖拉 `Supplier` | ✅ **借鏡 `pathj` 零打字拖拉**（潛在與觀察變項即時同步） |
 | 調節變項設定（Moderation） | 手動建交互項 | ❌ | ⚠️ 需懂統計手擺 `X, W, X:W` | ✅ **拖拉 `X, Y, W` 一步自動完成**（含二元調節與 CJK 支援） |

@@ -399,6 +399,15 @@ children:
                 format: number
                 width: small
                 enable: (seType:bootstrap || medBootstrap)
+              - type: CheckBox
+                name: bootParallel
+                enable: (seType:bootstrap || medBootstrap)
+                children:
+                  - type: TextBox
+                    name: bootCores
+                    format: number
+                    width: small
+                    enable: (bootParallel)
 
   - type: CollapseBox
     label: "7. Output, Psychometrics & Diagnostics"
